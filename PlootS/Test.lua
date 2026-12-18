@@ -104,12 +104,12 @@ function UI:OpenTestPicker()
 
 	local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	title:SetPoint("TOPLEFT", 12, -15)
-	title:SetText("SHARE AN ITEM")
+	title:SetText(PLS.L("SHARE AN ITEM"))
 	title:SetTextColor(0.831, 0.686, 0.373)
 
 	local hint = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	hint:SetPoint("TOPLEFT", 12, -44)
-	hint:SetText("click a bag item to share it with the group")
+	hint:SetText(PLS.L("click a bag item to share it with the group"))
 	hint:SetTextColor(0.505, 0.533, 0.580)
 
 	local close = CreateFrame("Button", nil, f)
@@ -188,7 +188,7 @@ function UI:FillPicker()
 				if not self_.link then return end
 				GameTooltip:SetOwner(self_, "ANCHOR_RIGHT")
 				GameTooltip:SetHyperlink(self_.link)
-				GameTooltip:AddLine("click to share", 0.6, 0.6, 0.6)
+				GameTooltip:AddLine(PLS.L("click to share"), 0.6, 0.6, 0.6)
 				GameTooltip:Show()
 			end)
 			b:SetScript("OnLeave", function() GameTooltip:Hide() end)

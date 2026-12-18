@@ -67,7 +67,7 @@ local function QColor(q)
 	return r, g, b
 end
 
-function UI:MakeButton(parent)
+function UI:MakeButton(parent, onClick)
 	local b = CreateFrame("Button", nil, parent)
 	b:SetHeight(21)
 	b.bg = Solid(b, "BACKGROUND")
@@ -93,10 +93,147 @@ function UI:MakeButton(parent)
 			SetC(self.bg, PLS.P.btn)
 		end
 	end)
-	b:SetScript("OnClick", function(self)
+	b:SetScript("OnClick", onClick or function(self)
 		if self.rec then PLS:Vote(self.rec, self.key) end
 	end)
 	return b
+end
+
+-------------------------------------------------------------------------------
+-- item-level assistant candidate picker
+-------------------------------------------------------------------------------
+
+function UI:HideAdvicePicker()
+	if self.advicePicker then self.advicePicker:Hide() end
+	if self.advicePickerCatcher then self.advicePickerCatcher:Hide() end
+end
+
+function UI:ShowAdvicePicker(anchor, rec, advice)
+	if not advice or not advice.list or #advice.list == 0 then return end
+	if not self.advicePicker then
+		local p = CreateFrame("Frame", nil, UIParent)
+		p:SetFrameStrata("TOOLTIP")
+		p:SetClampedToScreen(true)
+		p.bg = Solid(p, "BACKGROUND")
+		p.bg:SetAllPoints(p)
+		SetC(p.bg, PLS.P.bg)
+		for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
+			local e = Solid(p, "BORDER")
+			if side == "TOP" then
+				e:SetHeight(1) e:SetPoint("TOPLEFT", 0, 0) e:SetPoint("TOPRIGHT", 0, 0)
+			elseif side == "BOTTOM" then
+				e:SetHeight(1) e:SetPoint("BOTTOMLEFT", 0, 0) e:SetPoint("BOTTOMRIGHT", 0, 0)
+			elseif side == "LEFT" then
+				e:SetWidth(1) e:SetPoint("TOPLEFT", 0, 0) e:SetPoint("BOTTOMLEFT", 0, 0)
+			else
+				e:SetWidth(1) e:SetPoint("TOPRIGHT", 0, 0) e:SetPoint("BOTTOMRIGHT", 0, 0)
+			end
+			e:SetVertexColor(0.55, 0.46, 0.28, 0.60)
+		end
+		p.title = p:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+		p.title:SetPoint("TOPLEFT", 8, -7)
+		p.title:SetPoint("TOPRIGHT", -8, -7)
+		p.title:SetJustifyH("LEFT")
+		p.title:SetTextColor(PLS.P.gold[1], PLS.P.gold[2], PLS.P.gold[3])
+		p.buttons = {}
+		self.advicePicker = p
+
+		local catcher = CreateFrame("Frame", nil, UIParent)
+		catcher:SetFrameStrata("DIALOG")
+		catcher:SetAllPoints(UIParent)
+		catcher:EnableMouse(true)
+		catcher:SetScript("OnMouseDown", function() UI:HideAdvicePicker() end)
+		self.advicePickerCatcher = catcher
+	end
+
+	local p = self.advicePicker
+	p.rec = rec
+	p.advice = advice
+	local list = advice.list
+	local PW, ROWH, PAD = 196, 18, 8
+	p:SetWidth(PW)
+	p:SetHeight(PAD + 14 + #list * ROWH + PAD)
+	p.title:SetText(PLS.L("Send to:"))
+	for i, c in ipairs(list) do
+		local b = p.buttons[i]
+		if not b then
+			b = CreateFrame("Button", nil, p)
+			b:SetHeight(ROWH)
+			b.bg = Solid(b, "BACKGROUND")
+			b.bg:SetAllPoints(b)
+			SetC(b.bg, PLS.P.btn)
+			b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+			b.label:SetPoint("LEFT", 8, 0)
+			b.label:SetPoint("RIGHT", -8, 0)
+			b.label:SetJustifyH("LEFT")
+			b.label:SetWordWrap(false)
+			b:SetScript("OnEnter", function(s) SetC(s.bg, PLS.P.btnHov) end)
+			b:SetScript("OnLeave", function(s) SetC(s.bg, PLS.P.btn) end)
+			b:SetScript("OnClick", function(s)
+				UI:HideAdvicePicker()
+				PLS:SendAdvice(p.rec, p.advice, s.who)
+			end)
+			p.buttons[i] = b
+		end
+		b:ClearAllPoints()
+		b:SetPoint("TOPLEFT", PAD, -(PAD + 14 + (i - 1) * ROWH))
+		b:SetPoint("TOPRIGHT", -PAD, -(PAD + 14 + (i - 1) * ROWH))
+		b.who = c.name
+		b.label:SetText(PLS.L("%s (ilvl %d, +%d)", c.name,
+			math.floor((c.ilvl or 0) + 0.5), math.floor((c.gain or 0) + 0.5)))
+		b.label:SetTextColor(PLS.P.text[1], PLS.P.text[2], PLS.P.text[3])
+		b:Show()
+	end
+	for i = #list + 1, #p.buttons do p.buttons[i]:Hide() end
+
+	p:ClearAllPoints()
+	p:SetPoint("BOTTOMLEFT", anchor, "TOPLEFT", 0, 2)
+	p:Show()
+	self.advicePickerCatcher:Show()
+end
+
+function UI:PlaceAdvice(row, rec, advice, y)
+	local b = row.advice
+	b:ClearAllPoints()
+	b:SetPoint("TOPLEFT", PAD, y)
+	b:SetPoint("TOPRIGHT", -PAD, y)
+	b.rec = rec
+	b.adviceData = advice
+	b.label:SetText(advice.kind == "ask" and PLS.L("Ask %s", advice.target)
+		or PLS.L("Offer to %s", advice.target))
+	SetC(b.bg, PLS.P.btn)
+	b.top:SetVertexColor(PLS.P.gold[1], PLS.P.gold[2], PLS.P.gold[3], 0.75)
+	b.label:SetTextColor(PLS.P.gold[1], PLS.P.gold[2], PLS.P.gold[3])
+	b:SetScript("OnEnter", function(self_)
+		SetC(self_.bg, PLS.P.btnHov)
+		if not self_.adviceData then return end
+		local a = self_.adviceData
+		GameTooltip:SetOwner(self_, "ANCHOR_RIGHT")
+		if a.kind == "ask" then
+			GameTooltip:SetText(PLS.L("Ask %s for it (ilvl %d vs your %d)",
+				a.target, math.floor(a.item + 0.5), math.floor(a.my + 0.5)))
+		else
+			GameTooltip:SetText(PLS.L("Offer to %s (ilvl %d, their %d)",
+				a.target, math.floor(a.item + 0.5), math.floor(a.theirs + 0.5)))
+			if a.list and #a.list > 1 then
+				GameTooltip:AddLine(PLS.L("Candidates:"), PLS.P.gold[1], PLS.P.gold[2], PLS.P.gold[3])
+				for _, c in ipairs(a.list) do
+					GameTooltip:AddLine(PLS.L("%s - ilvl %d (+%d)", c.name,
+						math.floor((c.ilvl or 0) + 0.5), math.floor((c.gain or 0) + 0.5)), 1, 1, 1)
+				end
+				GameTooltip:AddLine(PLS.L("Left click: send to the best. Right click: pick another."), 1, 1, 1, true)
+			end
+		end
+		if a.kind ~= "offer" or not a.list or #a.list <= 1 then
+			GameTooltip:AddLine(PLS.L("Click to send a whisper"), 1, 1, 1, true)
+		end
+		GameTooltip:Show()
+	end)
+	b:SetScript("OnLeave", function(self_)
+		SetC(self_.bg, PLS.P.btn)
+		GameTooltip:Hide()
+	end)
+	b:Show()
 end
 
 function UI:MakeRow()
@@ -134,7 +271,7 @@ function UI:MakeRow()
 
 	row.byLabel = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	row.byLabel:SetPoint("TOPLEFT", PAD + 40, -24)
-	row.byLabel:SetText("looted by")
+	row.byLabel:SetText(PLS.L("looted by"))
 	row.byLabel:SetTextColor(PLS.P.muted[1], PLS.P.muted[2], PLS.P.muted[3])
 
 	row.byName = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -145,7 +282,7 @@ function UI:MakeRow()
 	row.badge = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	row.badge:SetPoint("TOPRIGHT", -PAD, -9)
 	row.badge:SetJustifyH("RIGHT")
-	row.badge:SetText("YOUR LOOT")
+	row.badge:SetText(PLS.L("YOUR LOOT"))
 	row.badge:SetTextColor(PLS.P.gold[1], PLS.P.gold[2], PLS.P.gold[3])
 
 	row.votes = {}
@@ -176,7 +313,7 @@ function UI:MakeRow()
 	row.empty = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	row.empty:SetJustifyH("LEFT")
 	row.empty:SetTextColor(PLS.P.dim[1], PLS.P.dim[2], PLS.P.dim[3])
-	row.empty:SetText("waiting for the group")
+	row.empty:SetText(PLS.L("waiting for the group"))
 
 	row.line = row:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	row.line:SetJustifyH("LEFT")
@@ -204,6 +341,19 @@ function UI:MakeRow()
 		b.choice = PLS.CHOICES[i]
 		row.buttons[i] = b
 	end
+
+	-- Item-level assistant; it is independent from the voting buttons.
+	row.advice = self:MakeButton(row, function(self_, button)
+		if not self_.rec or not self_.adviceData then return end
+		local a = self_.adviceData
+		if button == "RightButton" and a.kind == "offer" and a.list and #a.list > 1 then
+			UI:ShowAdvicePicker(self_, self_.rec, a)
+		else
+			PLS:SendAdvice(self_.rec, a)
+		end
+	end)
+	row.advice:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	row.advice:Hide()
 
 	row.timer = Solid(row, "ARTWORK")
 	row.timer:SetHeight(2)
@@ -271,10 +421,12 @@ function UI:UpdateRow(row, rec)
 	elseif winner then actH = winButtons and (6 + 21 + 6) or 4
 	else actH = 6 + stripH + 21 + (rec.closed and 6 or 21) end
 
-	row.byLabel:SetText(rec.test and "test share by"
-		or (many and (rec.count .. "x looted by") or "looted by"))
-	local labelW = TextWidth(row.byLabel, rec.test and "test share by"
-		or (many and (rec.count .. "x looted by") or "looted by"))
+	local label
+	if rec.test then label = PLS.L("test share by")
+	elseif many then label = PLS.L("%dx looted by", rec.count)
+	else label = PLS.L("looted by") end
+	row.byLabel:SetText(label)
+	local labelW = TextWidth(row.byLabel, label)
 	local nameX = PAD + 40 + labelW + 3
 	local nameW = math.max(60, (W - 2) - PAD - nameX)
 	row.byName:ClearAllPoints()
@@ -292,7 +444,9 @@ function UI:UpdateRow(row, rec)
 		nameLines = math.min(NAME_LINES, math.max(1, math.ceil(w / nameW)))
 	end
 	local subExtra = (nameLines - 1) * NAME_LINE
-	local h = ROWTOP + subExtra + votesH + actH
+	local advice = PLS.Advice and PLS:Advice(rec) or nil
+	local adviceH = advice and 27 or 0
+	local h = ROWTOP + subExtra + votesH + actH + adviceH
 
 	local r, g, b = QColor(rec.quality)
 	row.accent:SetVertexColor(r, g, b, 0.85)
@@ -324,7 +478,7 @@ function UI:UpdateRow(row, rec)
 			row.more:ClearAllPoints()
 			row.more:SetPoint("TOPLEFT", PAD, y)
 			row.more:SetPoint("TOPRIGHT", -PAD, y)
-			row.more:SetText("+" .. l.n .. " more")
+			row.more:SetText(PLS.L("+%d more", l.n))
 			row.more:Show()
 		else
 			slot = slot + 1
@@ -335,14 +489,14 @@ function UI:UpdateRow(row, rec)
 				nameText = PLS.ShortName(l.entry.name, 22)
 				nr, ng, nb = PLS:ClassColor(l.entry.name)
 				rollText = PLS:RollText(rec, l.entry.name)
-				tagText = c.label
+				tagText = PLS.L(c.label)
 			elseif l.kind == "sum" then
 				c = PLS.BY_ID[l.choice] or PLS.BY_ID.P
-				nameText, nr, ng, nb = c.label, c.r, c.g, c.b
+				nameText, nr, ng, nb = PLS.L(c.label), c.r, c.g, c.b
 				rollText, tagText = "", "x" .. l.n
 			else
 				c = PLS.BY_ID.P
-				nameText, nr, ng, nb = "Pass/No answer", PLS.P.muted[1], PLS.P.muted[2], PLS.P.muted[3]
+				nameText, nr, ng, nb = PLS.L("Pass/No answer"), PLS.P.muted[1], PLS.P.muted[2], PLS.P.muted[3]
 				rollText, tagText = "", l.pass .. "/" .. l.none
 			end
 			v:SetPoint("TOPLEFT", PAD, y)
@@ -389,7 +543,7 @@ function UI:UpdateRow(row, rec)
 		row.empty:ClearAllPoints()
 		row.empty:SetPoint("TOPLEFT", PAD, -top)
 		row.empty:SetPoint("TOPRIGHT", -PAD, -top)
-		row.empty:SetText(rec.closed and "no interest" or "waiting for the group")
+		row.empty:SetText(PLS.L(rec.closed and "no interest" or "waiting for the group"))
 		if showOnly then row.empty:Hide() else row.empty:Show() end
 	else
 		row.empty:Hide()
@@ -401,6 +555,8 @@ function UI:UpdateRow(row, rec)
 		row.timer:Hide()
 		row.timerText:Hide()
 		row.timerRec = nil
+		-- The assistant is a whisper helper, not a vote, so it stays visible.
+		if advice then self:PlaceAdvice(row, rec, advice, -(base + 4)) else row.advice:Hide() end
 		return h
 	end
 
@@ -441,7 +597,7 @@ function UI:UpdateRow(row, rec)
 		btn.rec = rec
 		btn.active = mine and mine.choice == btn.choice.id
 		btn.dim = mine and not btn.active and not rec.closed
-		btn.label:SetText(btn.choice.label)
+		btn.label:SetText(PLS.L(btn.choice.label))
 
 		if btn.active then
 			btn.bg:SetVertexColor(btn.choice.r, btn.choice.g, btn.choice.b, 0.22)
@@ -465,6 +621,13 @@ function UI:UpdateRow(row, rec)
 			btn:EnableMouse(true)
 		end
 		btn:Show()
+	end
+
+	if advice then
+		-- Winner/trades view can omit the voting row; do not leave its gap here.
+		self:PlaceAdvice(row, rec, advice, (nButtons == 0) and ay or (ay - 27))
+	else
+		row.advice:Hide()
 	end
 
 	if rec.closed then
@@ -498,7 +661,7 @@ function UI:DrawTimer(row, rec)
 	row.timerText:ClearAllPoints()
 	row.timerText:SetPoint("BOTTOMRIGHT", -PAD, 4)
 	if rec.closed then
-		row.timerText:SetText("closed")
+		row.timerText:SetText(PLS.L("closed"))
 	else
 		row.timerText:SetText(string.format("%ds", math.floor(left + 0.5)))
 	end
@@ -524,6 +687,7 @@ function UI:Create()
 	f:SetWidth(W)
 	f:SetHeight(HEADER + 80)
 	f:SetFrameStrata("DIALOG")
+	f:SetToplevel(true)
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
 	f:EnableMouse(true)
@@ -767,7 +931,7 @@ function UI:Create()
 	self.annBtn = BarButton(92, function()
 		if not PLS:CanAnnounce() then return end
 		PLS:SetAnnounce(not PLS:DB().announce)
-		PLS:Say("Auto-announce " .. (PLS:DB().announce and "on" or "off"))
+		PLS:Say(PLS.L("Auto-announce %s", PLS.L(PLS:DB().announce and "on" or "off")))
 		UI:RefreshMode()
 	end)
 
@@ -844,6 +1008,7 @@ end
 
 function UI:Refresh()
 	if not self.frame then return end
+	self:HideAdvicePicker()
 
 	local trades = PLS:DB().view == "trades" and PLS:EffectiveMode() ~= "show"
 	local function Visible(rec)
@@ -951,7 +1116,7 @@ function UI:RefreshMode()
 
 	if leader then
 		self.modeBtn:Show()
-		self.modeBtn.label:SetText(mode == "roll" and "Only Show Loot" or "Roll Loot")
+		self.modeBtn.label:SetText(PLS.L(mode == "roll" and "Only Show Loot" or "Roll Loot"))
 		if mode == "roll" then
 			self.modeBtn.label:SetTextColor(PLS.P.text[1], PLS.P.text[2], PLS.P.text[3])
 			self.modeBtn.top:SetVertexColor(0.38, 0.66, 1.00, 0.80)
@@ -966,15 +1131,15 @@ function UI:RefreshMode()
 	if canAnn then
 		self.annBtn:Show()
 		if PLS:DB().announce and not PLS:IsAnnouncer() then
-			self.annBtn.label:SetText("Announce: idle")
+			self.annBtn.label:SetText(PLS.L("Announce: idle"))
 			self.annBtn.label:SetTextColor(0.95, 0.72, 0.30)
 			self.annBtn.top:SetVertexColor(0.95, 0.72, 0.30, 0.80)
 		elseif PLS:DB().announce then
-			self.annBtn.label:SetText("Announce: on")
+			self.annBtn.label:SetText(PLS.L("Announce: on"))
 			self.annBtn.label:SetTextColor(0.45, 0.82, 0.55)
 			self.annBtn.top:SetVertexColor(0.45, 0.82, 0.55, 0.80)
 		else
-			self.annBtn.label:SetText("Announce: off")
+			self.annBtn.label:SetText(PLS.L("Announce: off"))
 			self.annBtn.label:SetTextColor(PLS.P.dim[1], PLS.P.dim[2], PLS.P.dim[3])
 			self.annBtn.top:SetVertexColor(1, 1, 1, 0.10)
 		end
@@ -983,7 +1148,7 @@ function UI:RefreshMode()
 	end
 
 	local right = -7 - (GRIP + 4)
-	self.histBtn.label:SetText("History")
+	self.histBtn.label:SetText(PLS.L("History"))
 	self.histBtn.label:SetTextColor(PLS.P.text[1], PLS.P.text[2], PLS.P.text[3])
 	self.histBtn.top:SetVertexColor(PLS.P.gold[1], PLS.P.gold[2], PLS.P.gold[3], 0.55)
 	self.histBtn:ClearAllPoints()
@@ -1022,15 +1187,15 @@ end
 
 function UI:ViewTip()
 	local nxt = NEXT_VIEW[PLS:DB().view] or "winner"
-	return VIEW_TIP[nxt] .. " | " .. VIEW_TIP[NEXT_VIEW[nxt]]
+	return PLS.L(VIEW_TIP[nxt]) .. " | " .. PLS.L(VIEW_TIP[NEXT_VIEW[nxt]])
 end
 
 function UI:ClassTip()
-	return PLS:DB().classOnly and "Show all" or "Only show my class"
+	return PLS.L(PLS:DB().classOnly and "Show all" or "Only show my class")
 end
 
 function UI:OpenTip()
-	return PLS:DB().autoOpen and "Don't open on new loot" or "Open on new loot"
+	return PLS.L(PLS:DB().autoOpen and "Don't open on new loot" or "Open on new loot")
 end
 
 function UI:LayoutNote()
@@ -1038,7 +1203,7 @@ function UI:LayoutNote()
 	local hasNote = self.noteUntil and GetTime() < self.noteUntil
 		and self.noteText and self.noteText ~= ""
 	local n = self.visibleCount or PLS:RecordCount()
-	local items = (n == 0 and "") or (n == 1 and "1 item") or (n .. " items")
+	local items = (n == 0 and "") or (n == 1 and PLS.L("1 item")) or PLS.L("%d items", n)
 	self.note:SetText(hasNote and self.noteText or items)
 
 	local showBar = true
@@ -1092,13 +1257,14 @@ function UI:ShowStatus()
 end
 
 function UI:Hide()
+	self:HideAdvicePicker()
 	if self.frame then self.frame:Hide() end
 end
 
 function UI:Toggle()
 	self:Create()
 	if self.frame:IsShown() then
-		self.frame:Hide()
+		self:Hide()
 	else
 		self.prevVisible = nil
 		self.frame:Show()
@@ -1136,6 +1302,7 @@ function PLS.UI:CreateHistory()
 	f:SetWidth(HW)
 	f:SetHeight(HHEADER + 240)
 	f:SetFrameStrata("DIALOG")
+	f:SetToplevel(true)
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
 	f:EnableMouse(true)
@@ -1201,7 +1368,7 @@ function PLS.UI:CreateHistory()
 
 	local sub = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
 	sub:SetPoint("LEFT", title, "RIGHT", 10, -1)
-	sub:SetText("History")
+	sub:SetText(PLS.L("History"))
 	sub:SetTextColor(PLS.P.muted[1], PLS.P.muted[2], PLS.P.muted[3])
 
 	local close = CreateFrame("Button", nil, f)
@@ -1232,7 +1399,7 @@ function PLS.UI:CreateHistory()
 	reset:SetScript("OnEnter", function(s)
 		s.bg:SetVertexColor(0.160, 0.172, 0.200, 1)
 		GameTooltip:SetOwner(s, "ANCHOR_TOPRIGHT")
-		GameTooltip:SetText("Clear all")
+		GameTooltip:SetText(PLS.L("Clear all"))
 		GameTooltip:Show()
 	end)
 	reset:SetScript("OnLeave", function(s)
@@ -1357,14 +1524,14 @@ function PLS.UI:CreateHistory()
 	end
 
 	self.hshare = Square(mode, 0.45, 0.82, 0.55, function()
-		return PLS:DB().logShares and "Don't add /pls share [ITEM] to history"
-			or "Add /pls share [ITEM] to history"
+		return PLS.L(PLS:DB().logShares and "Don't add /pls share [ITEM] to history"
+			or "Add /pls share [ITEM] to history")
 	end, function()
 		PLS:DB().logShares = not PLS:DB().logShares
 	end)
 
 	self.hacct = Square(self.hshare, PLS.P.gold[1], PLS.P.gold[2], PLS.P.gold[3], function()
-		return PLS:DB().logAccount and "Show Character Loot" or "Show Account Loot"
+		return PLS.L(PLS:DB().logAccount and "Show Character Loot" or "Show Account Loot")
 	end, function()
 		PLS:DB().logAccount = not PLS:DB().logAccount
 	end)
@@ -1472,7 +1639,7 @@ function PLS.UI:HistoryHead(i)
 	del:SetScript("OnEnter", function(s)
 		s.bg:SetVertexColor(0.160, 0.172, 0.200, 1)
 		GameTooltip:SetOwner(s, "ANCHOR_TOPRIGHT")
-		GameTooltip:SetText("Delete this drop")
+		GameTooltip:SetText(PLS.L("Delete this drop"))
 		GameTooltip:Show()
 	end)
 	del:SetScript("OnLeave", function(s)
@@ -1540,7 +1707,9 @@ function PLS.UI:RefreshHistory(scrollOnly)
 	for gi, gr in ipairs(groups) do
 		if lines >= 200 then break end
 		if gr.trash then y = y + ROW_H - GAP_H end
-		local day = gr.trash and lastDay or date("%d.%m.%Y", gr.t or 0)
+		local stamp = (type(gr.t) == "number" and gr.t > 946684800) and gr.t or nil
+		local day = gr.trash and lastDay
+			or (stamp and date("%d.%m.%Y", stamp) or PLS.L("Unknown date"))
 		local newDay = (day ~= lastDay)
 		if newDay then
 			lastDay = day
@@ -1563,13 +1732,13 @@ function PLS.UI:RefreshHistory(scrollOnly)
 		head:SetWidth(self:HW() - 10)
 		head:ClearAllPoints()
 		head:SetPoint("TOPLEFT", 0, -y)
-		head.text:SetText(gr.trash and gr.title or (gr.title .. ":"))
+		head.text:SetText(gr.trash and PLS.L(gr.title) or (gr.title .. ":"))
 		if head.del.group ~= gr and (head.del.g ~= gr.g or head.del.t ~= gr.t) then
 			head.del.armed = 0
 			head.del.label:SetText("X")
 		end
 		head.del.group, head.del.g, head.del.t = gr, gr.g, gr.t
-		head.when:SetText(gr.trash and "" or date("%H:%M", gr.t or 0))
+		head.when:SetText(gr.trash and "" or (stamp and date("%H:%M", stamp) or ""))
 		head.line:ClearAllPoints()
 		head.line:SetPoint("TOPLEFT", HPAD, 0)
 		head.line:SetPoint("TOPRIGHT", -HPAD, 0)
@@ -1616,12 +1785,12 @@ function PLS.UI:RefreshHistory(scrollOnly)
 				nm = nm:match("^%s*(.-)%s*$")
 				if nm ~= "" then holders[#holders + 1] = nm end
 			end
-			row.sub:SetText(#holders > 0 and ("looted by " .. ColoredNames(holders, #holders)) or "")
+			row.sub:SetText(#holders > 0 and (PLS.L("looted by") .. " " .. ColoredNames(holders, #holders)) or "")
 			row.win:SetText(e.w ~= "" and e.w or "")
 			if e.w and e.w ~= "" then row.win:SetTextColor(PLS:ClassColor(e.w)) end
 			local label = (not gr.trash) and PLS:HistoryLabel(e) or nil
 			local lc = label and PLS.BY_KEY[label:upper()]
-			row.choice:SetText(label or "")
+			row.choice:SetText(PLS.L(label or ""))
 			if lc then row.choice:SetTextColor(lc.r, lc.g, lc.b) end
 			end
 			y = y + ROW_H
@@ -1658,7 +1827,7 @@ function PLS.UI:RefreshHistory(scrollOnly)
 		self.hslider:SetValue(cur)
 	end
 	self.hcount:SetText(PLS:HistoryCountText())
-	self.hmode.label:SetText((PLS:DB().logMode == "all") and "All loot" or "Boss only")
+	self.hmode.label:SetText(PLS.L((PLS:DB().logMode == "all") and "All loot" or "Boss only"))
 	if self.hshare then
 		if PLS:DB().logShares then self.hshare.mark:Show() else self.hshare.mark:Hide() end
 	end

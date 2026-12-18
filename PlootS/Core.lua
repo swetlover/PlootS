@@ -50,13 +50,17 @@ function PLS:PlayerName()
 	return UnitName("player") or "Player"
 end
 
+-- Prefer a real Unix timestamp. Some 3.3.5a server cores return uptime from
+-- GetServerTime, which would make history entries appear to be from 1970.
 function PLS.Now()
+	local t = time()
+	if type(t) == "number" and t > 946684800 then return t end
 	local gst = _G.GetServerTime
 	if gst then
 		local ok, v = pcall(gst)
-		if ok and v then return v end
+		if ok and type(v) == "number" and v > 946684800 then return v end
 	end
-	return time() or 0
+	return t or 0
 end
 
 function PLS:PlayerClass()
@@ -128,22 +132,22 @@ end
 
 function PLS:StatusLines()
 	local out = {}
-	out[#out + 1] = "Loot mode: " .. (self:EffectiveMode() == "roll"
+	out[#out + 1] = self.L("Loot mode: %s", self.L(self:EffectiveMode() == "roll"
 		and "BIS / Upgrade / OS / Pass"
-		or "display only")
+		or "display only"))
 	if self:IsAnnouncer() then
-		out[#out + 1] = "Announce: on"
+		out[#out + 1] = self.L("Announce: %s", self.L("on"))
 	else
-		out[#out + 1] = "Announce: " .. tostring(self:CurrentAnnouncer() or "off")
+		out[#out + 1] = self.L("Announce: %s", tostring(self:CurrentAnnouncer() or self.L("off")))
 	end
-	out[#out + 1] = "Rolls: " .. tostring(self:Roller() or "each player")
-	out[#out + 1] = "Minimum quality: " .. (self.QUALITY_NAMES[self:MinQuality() + 1] or "?")
-		.. ((self:LeaderDecides() and self.leaderQuality) and " (set by the raid leader)" or "")
+	out[#out + 1] = self.L("Rolls: %s", tostring(self:Roller() or self.L("each player")))
+	out[#out + 1] = self.L("Minimum quality: %s", self.L(self.QUALITY_NAMES[self:MinQuality() + 1] or "?"))
+		.. ((self:LeaderDecides() and self.leaderQuality) and (" " .. self.L("(set by the raid leader)")) or "")
 	local peers = self:PeerCount()
 	if peers == 0 then
-		out[#out + 1] = "Others with PlootS: none"
+		out[#out + 1] = self.L("Others with PlootS: none")
 	else
-		out[#out + 1] = "Others with PlootS: " .. peers
+		out[#out + 1] = self.L("Others with PlootS: %d", peers)
 	end
 	return out
 end
@@ -151,7 +155,8 @@ end
 function PLS:Note(text, open)
 	if not (self.UI and self.UI.Note) then return end
 	if open and self.UI.Show then self.UI:Show() end
-	self.UI:Note(text)
+	-- L is keyed by the English source, so already-localized text passes through.
+	self.UI:Note(self.L(text))
 end
 
 function PLS:Say(text)
@@ -229,7 +234,7 @@ end
 function PLS:ItemInfo(id)
 	local name, link, quality, _, _, class, _, _, _, icon = GetItemInfo(id)
 	if not name then
-		return "Item #" .. tostring(id), nil, 1, "Interface\\Icons\\INV_Misc_QuestionMark", nil
+		return self.L("Item #%s", tostring(id)), nil, 1, "Interface\\Icons\\INV_Misc_QuestionMark", nil
 	end
 	return name, link, quality or 1, icon or "Interface\\Icons\\INV_Misc_QuestionMark", class
 end
@@ -758,14 +763,14 @@ function PLS:WinnerViewText(rec)
 	local me = self:PlayerName()
 	if not rec.closed then
 		local left = math.floor(math.max(0, (rec.expires or 0) - self.Now()) + 0.5)
-		local timer = "Timer remaining: " .. left .. "s"
+		local timer = self.L("Timer remaining: %ds", left)
 		local mine = rec.votes and rec.votes[me]
 		local c = mine and self.BY_ID[mine.choice]
-		if c then return "Selected: " .. c.label .. ", " .. timer end
+		if c then return self.L("Selected: %s, %s", self.L(c.label), timer) end
 		return timer
 	end
 	local res = self:Result(rec)
-	if #res == 0 then return "nobody needs it" end
+	if #res == 0 then return self.L("nobody needs it") end
 	local names, trade, traded = {}, nil, false
 	for _, p in ipairs(res) do
 		names[#names + 1] = p.winner
@@ -776,9 +781,9 @@ function PLS:WinnerViewText(rec)
 			else trade = tostring(p.holder) end
 		end
 	end
-	local s = table.concat(names, ", ") .. " won"
-	if trade then s = s .. ", trade " .. trade
-	elseif traded then s = s .. ", traded" end
+	local s = self.L("%s won", table.concat(names, ", "))
+	if trade then s = s .. self.L(", trade %s", trade)
+	elseif traded then s = s .. self.L(", traded") end
 	return s
 end
 
@@ -786,16 +791,16 @@ function PLS:ResultText(rec)
 	if not rec or not rec.closed then return nil end
 	local me = self:PlayerName()
 	local res = self:Result(rec)
-	if #res == 0 then return "nobody needs it" end
+	if #res == 0 then return self.L("nobody needs it") end
 	local names = {}
 	for _, p in ipairs(res) do
-		if p.holder == me and p.winner == me then return "you won - keep it" end
-		local verb = self:PairTraded(rec, p) and "traded " or "trade "
-		if p.holder == me then return verb .. p.winner end
-		if p.winner == me then return verb .. tostring(p.holder) end
+		if p.holder == me and p.winner == me then return self.L("you won - keep it") end
+		local traded = self:PairTraded(rec, p)
+		if p.holder == me then return self.L(traded and "traded %s" or "trade %s", p.winner) end
+		if p.winner == me then return self.L(traded and "traded %s" or "trade %s", tostring(p.holder)) end
 		names[#names + 1] = p.winner
 	end
-	return table.concat(names, ", ") .. " won"
+	return self.L("%s won", table.concat(names, ", "))
 end
 
 function PLS:AddVote(key, name, choiceID, roll, seed, how)
@@ -1423,7 +1428,8 @@ end
 function PLS:ShowNewer()
 	local out = DEFAULT_CHAT_FRAME
 	if out and self.vNewest then
-		out:AddMessage("|cffffd100PlootS " .. self.vNewest .. " available:|r " .. self.RELEASES_URL)
+		out:AddMessage("|cffffd100" .. self.L("%s available:", "PlootS " .. self.vNewest)
+			.. "|r " .. self.RELEASES_URL)
 	end
 end
 
@@ -1480,7 +1486,7 @@ end
 
 function PLS:Share(itemID, boss, isTest)
 	if isTest and not self:TestAllowedFrom(nil) then
-		self:Say("The raid leader " .. tostring(self:LeaderName()) .. " runs PlootS - only the leader can test")
+		self:Say(self.L("The raid leader %s runs PlootS - only the leader can test", tostring(self:LeaderName())))
 		return nil
 	end
 	if not self:InGroup() then
@@ -1495,7 +1501,7 @@ function PLS:Share(itemID, boss, isTest)
 		if not isTest and self:InGroup() then self:Enqueue("F" .. self.SEP .. rec.key) end
 		self:BroadcastRecord(rec)
 		if self.UI then self.UI:Show() end
-		self:Say("Shared " .. ShortName(rec.name, 26))
+		self:Say(self.L("Shared %s", ShortName(rec.name, 26)))
 	end
 	return rec
 end
@@ -1520,6 +1526,21 @@ local DEFAULTS = {
 	classOnly  = false,
 	autoOpen   = true,
 	cfgVersion = 5,
+
+	-- loot assistant
+	assist      = true,
+	askWin      = true,
+	offerLoot   = true,
+	inspect     = true,
+	ilvlDelta   = 0,
+	msgLang     = "enUS",
+	askChannel  = "whisper",   -- offer channel: whisper | group
+
+	-- minimap button
+	minimap      = true,
+	minimapLeft  = "history",  -- history | board
+	minimapAngle = 200,
+	minimapIcon  = "Interface\\Icons\\INV_Misc_Gift_01",
 }
 
 PLS.QUALITY_NAMES = { "Poor", "Common", "Uncommon", "Rare", "Epic", "Legendary" }
@@ -1541,13 +1562,13 @@ function PLS:SetMinQuality(q)
 	q = math.floor(q)
 	if q < 0 or q > 5 then return false end
 	if self:LeaderDecides() then
-		self:Say("The raid leader " .. tostring(self:LeaderName()) .. " sets the minimum quality: "
-			.. (self.QUALITY_NAMES[self:MinQuality() + 1] or "?"))
+		self:Say(self.L("The raid leader %s sets the minimum quality: %s",
+			tostring(self:LeaderName()), self.L(self.QUALITY_NAMES[self:MinQuality() + 1] or "?")))
 		return true
 	end
 	self:DB().minQuality = q
 	if self:IsLeader() then self:BroadcastQuality() end
-	self:Say("Minimum quality: " .. (self.QUALITY_NAMES[q + 1] or tostring(q)))
+	self:Say(self.L("Minimum quality: %s", self.L(self.QUALITY_NAMES[q + 1] or tostring(q))))
 	if self.UI and self.UI.RefreshQuality then self.UI:RefreshQuality() end
 	self:Dirty()
 	return true
@@ -1689,6 +1710,8 @@ function PLS:DB()
 	for k, v in pairs(DEFAULTS) do
 		if PlootSDB[k] == nil then PlootSDB[k] = v end
 	end
+	-- The removed whisper+group mode sent duplicates; legacy configs use whisper.
+	if PlootSDB.askChannel == "whispergroup" then PlootSDB.askChannel = "whisper" end
 	if (PlootSDB.cfgVersion or 0) < 2 then
 		PlootSDB.cfgVersion = 2
 		PlootSDB.announce = true
@@ -1873,7 +1896,7 @@ function PLS:AnnounceText(rec, names)
 	if not rec then return nil end
 	names = names or rec.ownerList or { rec.owner or "?" }
 	local link = rec.link or ("[" .. tostring(rec.name or "?") .. "]")
-	local tail = " dropped " .. link
+	local tail = " looted " .. link
 	local lines, cur = {}, ""
 	for _, n in ipairs(names) do
 		local nxt = (cur == "") and n or (cur .. ", " .. n)
@@ -1997,8 +2020,9 @@ function PLS:OpenByItself()
 end
 
 function PLS:AutoShow(rec)
-	if not self.UI or not rec or self:ClassHides(rec) then return end
-	if rec.test or rec.shared or self:KillWindow() then self:OpenByItself() end
+	-- Boss detection only names the history group. It must not gate the board:
+	-- dungeon and ascended-dungeon bosses are not all present in ENCOUNTERS.
+	if self.UI and rec and not self:ClassHides(rec) then self:OpenByItself() end
 end
 
 function PLS:HookDBM()
@@ -2006,8 +2030,12 @@ function PLS:HookDBM()
 	local dbm = _G.DBM
 	if type(dbm) ~= "table" or type(dbm.RegisterCallback) ~= "function" then return end
 	local ok = pcall(dbm.RegisterCallback, dbm, "DBM_Kill", function(_, mod)
-		local name = type(mod) == "table" and PLS.ENCOUNTER_MODS and PLS.ENCOUNTER_MODS[mod.id or ""]
-		if name then PLS:MarkKill(name, nil, 3) end
+		local name
+		if type(mod) == "table" then
+			name = (PLS.ENCOUNTER_MODS and PLS.ENCOUNTER_MODS[mod.id or ""])
+				or (mod.combatInfo and mod.combatInfo.name) or mod.id
+		end
+		if name and name ~= "" then PLS:MarkKill(name, nil, 3) end
 	end)
 	self.dbmHooked = ok and true or nil
 end
@@ -2028,89 +2056,360 @@ function PLS:GuessBoss(name, guid, rank)
 	end
 end
 
+-- Built-in boss database: [creatureID] = display name.
+-- Boss kills are detected from the combat log (UNIT_DIED / UNIT_DESTROYED) by
+-- matching the dead unit's creature ID against this table, so DBM is NOT required.
+-- DBM is still used opportunistically (HookDBM) when present for faster naming,
+-- but the loot board and history grouping work without it. Add custom server
+-- bosses (e.g. ascended dungeon variants) as [creatureID] = "Name" entries below.
 PLS.ENCOUNTERS = {
-	[16151] = "Attumen the Huntsman", [16152] = "Attumen the Huntsman",
-	[17521] = "The Big Bad Wolf",
-	[21752] = "Chess Event", [21684] = "Chess Event",
-	[15691] = "The Curator",
-	[16457] = "Maiden of Virtue",
+	[639] = "Edwin Van Cleef",
+	[642] = "Sneeds Shredder",
+	[643] = "Sneeds Shredder",
+	[644] = "Rhahk Zor",
+	[645] = "Cookie",
+	[646] = "Mr Smite",
+	[647] = "Captain Greenskin",
+	[1663] = "Dextren Ward",
+	[1666] = "Kam Deepfury",
+	[1696] = "Targorr",
+	[1716] = "Bazil Thredd",
+	[1717] = "Hamhock",
+	[1720] = "Bruegal Ironknuckle",
+	[1763] = "Gilnid",
+	[1853] = "Darkmaster Gandling",
+	[3586] = "Miner Johnson",
+	[3872] = "Deathsworn Captain",
+	[3886] = "Razorclaw the Butcher",
+	[3887] = "Baron Silverlaine",
+	[3914] = "Rethilgore",
+	[3927] = "Wolf Master Nandos",
+	[3974] = "Houndmaster Loksey",
+	[3975] = "Herod",
+	[3976] = "Mograine and Whitemane",
+	[3977] = "Mograine and Whitemane",
+	[3983] = "Interrogator Vishas",
+	[4274] = "Fenrus the Devourer",
+	[4275] = "Archmage Arugal",
+	[4278] = "Commander Springvale",
+	[4279] = "Odo the Blindwatcher",
+	[4420] = "Overlord Ramtusk",
+	[4421] = "Charlga Razorflank",
+	[4422] = "Agathelos the Raging",
+	[4424] = "Aggem Thorncurse",
+	[4425] = "Blind Hunter",
+	[4428] = "Death Speaker Jargba",
+	[4542] = "Fairbanks",
+	[4543] = "Bloodmage Thalnos",
+	[4829] = "Akumai",
+	[4830] = "Old Serrakis",
+	[4831] = "Lady Serevess",
+	[4832] = "Twilight Lord Kelris",
+	[4842] = "Earthcaller Halmgar",
+	[4887] = "Ghamoo-Ra",
+	[5719] = "Morphaz",
+	[5720] = "Weaver",
+	[5721] = "Dreamscythe",
+	[5722] = "Hazzas",
+	[5912] = "Deviate Faerie",
+	[6168] = "Roogug",
+	[6243] = "Gelihast",
+	[6487] = "Arcanist Doan",
+	[7354] = "Ragglesnout",
+	[7355] = "Tutenkash",
+	[7356] = "Plaguemaw the Rotting",
+	[7357] = "Mordresh Fire Eye",
+	[7358] = "Amnennar the Coldbringer",
+	[7795] = "Hydromancer Velrath",
+	[8567] = "Glutton",
+	[9816] = "Pyroguard Emberseer",
+	[10000] = "Black Knight",
+	[10184] = "Onyxia",
+	[10264] = "Solakar Flamewreath",
+	[10339] = "Warchief Rend Blackhand",
+	[10363] = "General Drakkisath",
+	[10429] = "Warchief Rend Blackhand",
+	[10430] = "The Beast",
+	[10432] = "Vectus",
+	[10433] = "Marduk Blackpool",
+	[10502] = "Lady Illucia Barov",
+	[10503] = "Jandice Barov",
+	[10504] = "Lord Alexei Barov",
+	[10505] = "Instructor Malicia",
+	[10506] = "Kirtonos the Herald",
+	[10507] = "The Ravenian",
+	[10508] = "Ras Frostwhisper",
+	[10509] = "Jed Runewatcher",
+	[10899] = "Goraluk Anvilcrack",
+	[10901] = "Lorekeeper Polkelt",
+	[11261] = "Doctor Theolen Krastinov",
+	[11347] = "Thekal",
+	[11348] = "Thekal",
+	[11380] = "Jindo",
+	[11382] = "Bloodlord Mandokir",
+	[11502] = "Ragnaros",
+	[11517] = "Oggleflint",
+	[11518] = "Jergosh",
+	[11519] = "Bazzalan",
+	[11520] = "Taragaman",
+	[11622] = "Rattlegore",
+	[11663] = "Majordomo Executus",
+	[11664] = "Majordomo Executus",
+	[11982] = "Magmadar",
+	[11988] = "Golemagg",
+	[12018] = "Majordomo Executus",
+	[12056] = "Geddon",
+	[12057] = "Garr",
+	[12098] = "Sulfuron",
+	[12118] = "Lucifron",
+	[12259] = "Gehennas",
+	[12264] = "Shazzrah",
+	[14507] = "Venoxis",
+	[14509] = "Thekal",
+	[14510] = "Marli",
+	[14515] = "Arlokk",
+	[14517] = "Jeklik",
+	[14834] = "Hakkar",
+	[14988] = "Bloodlord Mandokir",
+	[15083] = "Edge of Madness",
+	[15114] = "Gahzranka",
 	[15687] = "Moroes",
-	[16180] = "Shadikith the Glider",
-	[16179] = "Hyakiss the Lurker",
-	[16181] = "Rokad the Ravager",
-	[15689] = "Netherspite",
-	[17225] = "Nightbane",
-	[15690] = "Prince Malchezaar",
-	[17534] = "Romulo and Julianne", [17533] = "Romulo and Julianne",
-	[16524] = "Shade of Aran",
 	[15688] = "Terestian Illhoof",
-	[18168] = "Wizard of Oz",
-	[24882] = "Brutallus",
-	[25165] = "Eredar Twins", [25166] = "Eredar Twins",
-	[25038] = "Felmyst",
-	[24850] = "Kalecgos", [24892] = "Kalecgos",
-	[25315] = "Kil'jaeden",
-	[25741] = "M'uru", [25840] = "M'uru",
-	[15956] = "Anub'Rekhan",
-	[15953] = "Grand Widow Faerlina",
-	[15952] = "Maexxna",
-	[15932] = "Gluth",
-	[15931] = "Grobbulus",
-	[16028] = "Patchwerk",
+	[15689] = "Netherspite",
+	[15690] = "Prince Malchezaar",
+	[15691] = "The Curator",
 	[15928] = "Thaddius",
-	[15990] = "Kel'Thuzad",
-	[15989] = "Sapphiron",
-	[16060] = "Gothik the Harvester",
-	[16063] = "Four Horsemen", [16064] = "Four Horsemen", [16065] = "Four Horsemen", [30549] = "Four Horsemen",
-	[16061] = "Instructor Razuvious",
+	[15931] = "Grobbulus",
+	[15932] = "Gluth",
 	[15936] = "Heigan the Unclean",
-	[16011] = "Loatheb",
+	[15952] = "Maexxna",
+	[15953] = "Grand Widow Faerlina",
 	[15954] = "Noth the Plaguebringer",
+	[15956] = "Anub'Rekhan",
+	[15989] = "Sapphiron",
+	[15990] = "Kel'Thuzad",
+	[16011] = "Loatheb",
+	[16028] = "Patchwerk",
+	[16060] = "Gothik the Harvester",
+	[16061] = "Instructor Razuvious",
+	[16063] = "Four Horsemen",
+	[16064] = "Four Horsemen",
+	[16065] = "Four Horsemen",
+	[16151] = "Attumen the Huntsman",
+	[16152] = "Attumen the Huntsman",
+	[16179] = "Hyakiss the Lurker",
+	[16180] = "Shadikith the Glider",
+	[16181] = "Rokad the Ravager",
+	[16457] = "Maiden of Virtue",
+	[16524] = "Shade of Aran",
+	[17225] = "Nightbane",
+	[17521] = "The Big Bad Wolf",
+	[17533] = "Romulo and Julianne",
+	[17534] = "Romulo and Julianne",
+	[18168] = "Wizard of Oz",
+	[19218] = "Gyrokill",
+	[19710] = "Ironhand",
+	[21684] = "Chess Event",
+	[21752] = "Chess Event",
+	[22841] = "Akama",
+	[22871] = "Teron Gorefiend",
+	[22887] = "High Warlord Naj'entus",
+	[22898] = "Supremus",
+	[22917] = "Illidan Stormrage",
+	[22947] = "Mother Shahraz",
+	[22948] = "Gurtogg Bloodboil",
+	[22949] = "The Illidari Council",
+	[22950] = "The Illidari Council",
+	[22951] = "The Illidari Council",
+	[22952] = "The Illidari Council",
+	[23418] = "Reliquary of Souls",
+	[23682] = "Headless Horseman",
+	[23775] = "Headless Horseman",
+	[23872] = "Coren Direbrew",
+	[23953] = "Keleseth",
+	[23954] = "Ingvar the Plunderer",
+	[23980] = "Ingvar the Plunderer",
+	[24200] = "Constructor and Controller",
+	[24201] = "Constructor and Controller",
+	[24850] = "Kalecgos",
+	[24882] = "Brutallus",
+	[24892] = "Kalecgos",
+	[25038] = "Felmyst",
+	[25165] = "Eredar Twins",
+	[25166] = "Eredar Twins",
+	[25315] = "Kil'jaeden",
+	[25740] = "Ahune",
+	[25741] = "M'uru",
+	[25840] = "M'uru",
+	[26529] = "Meathook",
+	[26530] = "Salramm the Fleshcrafter",
+	[26532] = "Chrono-Lord Epoch",
+	[26533] = "Mal'Ganis",
+	[26630] = "Trollgore",
+	[26631] = "Novos the Summoner",
+	[26632] = "Prophet Tharonja",
+	[26668] = "Svala Sorrowgrave",
+	[26687] = "Gortok Palehoof",
+	[26693] = "Skadi the Ruthless",
+	[26723] = "Keristrasza",
+	[26731] = "Grand Magus Telestra",
+	[26763] = "Anomalus",
+	[26794] = "Ormorok the Tree-Shaper",
+	[26796] = "Commander",
+	[26798] = "Commander",
+	[26861] = "Ymiron",
+	[27447] = "Varos Cloudstrider",
+	[27483] = "King Dred",
+	[27654] = "Drakos the Interrogator",
+	[27655] = "Mage-Lord Urom",
+	[27656] = "Ley-Guardian Eregos",
+	[27975] = "Maiden of Grief",
+	[27977] = "Krystallus",
+	[27978] = "Sjonnir the Ironshaper",
+	[28070] = "Brann Bronzebeard",
+	[28546] = "Ionar",
+	[28586] = "Bjarngrin",
+	[28587] = "Volkhan",
+	[28684] = "Krik'thir the Gatewatcher",
+	[28859] = "Malygos",
 	[28860] = "Sartharion",
+	[28921] = "Hadronox",
+	[28923] = "Loken",
+	[29120] = "Anub'arak",
+	[29266] = "Xevoss",
+	[29304] = "Sladran",
+	[29305] = "Moorabi",
+	[29306] = "Galdarah",
+	[29307] = "Bloodstone Annihilator",
+	[29308] = "Taldaram",
+	[29309] = "Nadox",
+	[29310] = "Jedoga Shadowseeker",
+	[29311] = "Volazj",
+	[29312] = "Lavanthor",
+	[29313] = "Ichoron",
+	[29314] = "Zuramat",
+	[29315] = "Erekem",
+	[29316] = "Moragg",
+	[29932] = "Eck",
+	[30258] = "Amanitar",
+	[30449] = "Vesperon",
 	[30451] = "Shadron",
 	[30452] = "Tenebron",
-	[30449] = "Vesperon",
-	[39751] = "Baltharus the Warborn",
-	[39863] = "Halion the Twilight Destroyer", [40142] = "Halion the Twilight Destroyer",
-	[39747] = "Saviana Ragefire",
-	[39746] = "General Zarithrian",
-	[28859] = "Malygos",
+	[30549] = "Four Horsemen",
 	[31125] = "Archavon the Stone Watcher",
-	[33993] = "Emalon the Storm Watcher",
-	[35013] = "Koralon the Flame Watcher",
-	[38433] = "Toravon the Ice Watcher",
-	[32871] = "Algalon the Observer",
-	[33515] = "Auriaya",
-	[33113] = "Flame Leviathan",
-	[32906] = "Freya", [32913] = "Freya", [32914] = "Freya", [32915] = "Freya",
-	[33271] = "General Vezax",
-	[32845] = "Hodir", [32926] = "Hodir",
-	[33118] = "Ignis the Furnace Master",
-	[32867] = "The Iron Council", [32927] = "The Iron Council", [32857] = "The Iron Council",
-	[32930] = "Kologarn",
-	[33432] = "Mimiron",
-	[33186] = "Razorscale",
+	[31134] = "Cyanigosa",
+	[32845] = "Hodir",
+	[32857] = "The Iron Council",
 	[32865] = "Thorim",
-	[33293] = "XT-002 Deconstructor",
+	[32867] = "The Iron Council",
+	[32871] = "Algalon the Observer",
+	[32906] = "Freya",
+	[32913] = "Freya",
+	[32914] = "Freya",
+	[32915] = "Freya",
+	[32926] = "Hodir",
+	[32927] = "The Iron Council",
+	[32930] = "Kologarn",
+	[33113] = "Flame Leviathan",
+	[33118] = "Ignis the Furnace Master",
+	[33186] = "Razorscale",
+	[33271] = "General Vezax",
 	[33288] = "Yogg-Saron",
+	[33293] = "XT-002 Deconstructor",
+	[33432] = "Mimiron",
+	[33515] = "Auriaya",
+	[33993] = "Emalon the Storm Watcher",
+	[34441] = "Faction Champions",
+	[34444] = "Faction Champions",
+	[34445] = "Faction Champions",
+	[34447] = "Faction Champions",
+	[34448] = "Faction Champions",
+	[34449] = "Faction Champions",
+	[34450] = "Faction Champions",
+	[34451] = "Faction Champions",
+	[34453] = "Faction Champions",
+	[34454] = "Faction Champions",
+	[34455] = "Faction Champions",
+	[34456] = "Faction Champions",
+	[34458] = "Faction Champions",
+	[34459] = "Faction Champions",
+	[34460] = "Faction Champions",
+	[34461] = "Faction Champions",
+	[34463] = "Faction Champions",
+	[34465] = "Faction Champions",
+	[34466] = "Faction Champions",
+	[34467] = "Faction Champions",
+	[34468] = "Faction Champions",
+	[34469] = "Faction Champions",
+	[34470] = "Faction Champions",
+	[34471] = "Faction Champions",
+	[34472] = "Faction Champions",
+	[34473] = "Faction Champions",
+	[34474] = "Faction Champions",
+	[34475] = "Faction Champions",
+	[34496] = "Val'kyr Twins",
+	[34497] = "Val'kyr Twins",
 	[34564] = "Anub'arak",
-	[34458] = "Faction Champions", [34451] = "Faction Champions", [34459] = "Faction Champions", [34448] = "Faction Champions", [34449] = "Faction Champions", [34445] = "Faction Champions", [34456] = "Faction Champions", [34447] = "Faction Champions", [34441] = "Faction Champions", [34454] = "Faction Champions", [34444] = "Faction Champions", [34455] = "Faction Champions", [34450] = "Faction Champions", [34453] = "Faction Champions", [34461] = "Faction Champions", [34460] = "Faction Champions", [34469] = "Faction Champions", [34467] = "Faction Champions", [34468] = "Faction Champions", [34471] = "Faction Champions", [34465] = "Faction Champions", [34466] = "Faction Champions", [34473] = "Faction Champions", [34472] = "Faction Champions", [34470] = "Faction Champions", [34463] = "Faction Champions", [34474] = "Faction Champions", [34475] = "Faction Champions", [110000] = "Faction Champions", [110004] = "Faction Champions", [110010] = "Faction Champions",
+	[34657] = "Grand Champions",
+	[34701] = "Grand Champions",
+	[34702] = "Grand Champions",
+	[34703] = "Grand Champions",
+	[34705] = "Grand Champions",
 	[34780] = "Lord Jaraxxus",
 	[34797] = "Northrend Beasts",
-	[34497] = "Val'kyr Twins", [34496] = "Val'kyr Twins",
-	[36853] = "Sindragosa",
-	[36789] = "Valithria Dreamwalker",
-	[37970] = "Blood Prince Council", [37972] = "Blood Prince Council", [37973] = "Blood Prince Council",
-	[37955] = "Blood-Queen Lana'thel",
+	[34928] = "Confessor",
+	[35013] = "Koralon the Flame Watcher",
+	[35119] = "Eadric the Pure",
+	[35451] = "Black Knight",
+	[35569] = "Grand Champions",
+	[35570] = "Grand Champions",
+	[35571] = "Grand Champions",
+	[35572] = "Grand Champions",
+	[35617] = "Grand Champions",
+	[36272] = "Apothecary Trio",
+	[36296] = "Apothecary Trio",
+	[36476] = "Ick",
+	[36494] = "Forgemaster Garfrost",
+	[36497] = "Bronjahm",
+	[36502] = "Devourer of Souls",
+	[36565] = "Apothecary Trio",
 	[36597] = "The Lich King",
-	[37813] = "Deathbringer Saurfang",
-	[36855] = "Lady Deathwhisper",
-	[36939] = "Icecrown Gunship Battle", [37215] = "Icecrown Gunship Battle", [36948] = "Icecrown Gunship Battle", [37540] = "Icecrown Gunship Battle",
 	[36612] = "Lord Marrowgar",
 	[36626] = "Festergut",
-	[36678] = "Professor Putricide",
 	[36627] = "Rotface",
-	[10184] = "Onyxia",
+	[36658] = "Scourgelord Tyrannus",
+	[36661] = "Scourgelord Tyrannus",
+	[36678] = "Professor Putricide",
+	[36789] = "Valithria Dreamwalker",
+	[36853] = "Sindragosa",
+	[36855] = "Lady Deathwhisper",
+	[36939] = "Icecrown Gunship Battle",
+	[36948] = "Icecrown Gunship Battle",
+	[37215] = "Icecrown Gunship Battle",
+	[37540] = "Icecrown Gunship Battle",
+	[37813] = "Deathbringer Saurfang",
+	[37955] = "Blood-Queen Lana'thel",
+	[37970] = "Blood Prince Council",
+	[37972] = "Blood Prince Council",
+	[37973] = "Blood Prince Council",
+	[38112] = "Falric",
+	[38113] = "Marwyn",
+	[38433] = "Toravon the Ice Watcher",
+	[39746] = "General Zarithrian",
+	[39747] = "Saviana Ragefire",
+	[39751] = "Baltharus the Warborn",
+	[39863] = "Halion the Twilight Destroyer",
+	[40142] = "Halion the Twilight Destroyer",
+	[99999] = "Mograine and Whitemane",
+	[110000] = "Faction Champions",
+	[110004] = "Faction Champions",
+	[110010] = "Faction Champions",
+	[354272] = "Maiden of Rot",
+	[354276] = "The Curated One",
+	[354280] = "Shade of Aran",
+	[354284] = "Scythewing",
+	[354288] = "Archmage Antonidas",
+	[1002001] = "Onyxia",
 }
 PLS.ENCOUNTER_MODS = {
 	["Attumen"] = "Attumen the Huntsman", ["BigBadWolf"] = "The Big Bad Wolf", ["Chess"] = "Chess Event", ["Curator"] = "The Curator", ["Maiden"] = "Maiden of Virtue", ["Moroes"] = "Moroes", ["Shadikith"] = "Shadikith the Glider", ["Hyakiss"] = "Hyakiss the Lurker", ["Rokad"] = "Rokad the Ravager", ["Netherspite"] = "Netherspite", ["NightbaneRaid"] = "Nightbane", ["Prince"] = "Prince Malchezaar", ["RomuloAndJulianne"] = "Romulo and Julianne", ["Aran"] = "Shade of Aran", ["TerestianIllhoof"] = "Terestian Illhoof", ["Oz"] = "Wizard of Oz",
@@ -2398,7 +2697,7 @@ function PLS:Slash(text)
 		if self.UI then self.UI:Toggle() end
 	elseif cmd == "test" then
 		if not self:TestAllowedFrom(nil) then
-			self:Say("The raid leader " .. tostring(self:LeaderName()) .. " runs PlootS - only the leader can test")
+			self:Say(self.L("The raid leader %s runs PlootS - only the leader can test", tostring(self:LeaderName())))
 			return
 		end
 		if arg:lower() == "clear" then
@@ -2431,29 +2730,28 @@ function PLS:Slash(text)
 				self:Say("Use /pls quality 0-5 (1 = white, 4 = epic)")
 			end
 		else
-			self:Say("Minimum quality: "
-				.. (self.QUALITY_NAMES[self:MinQuality() + 1] or "?"))
+			self:Say(self.L("Minimum quality: %s", self.L(self.QUALITY_NAMES[self:MinQuality() + 1] or "?")))
 		end
 	elseif cmd == "announce" then
 		local flag = (arg or ""):lower()
 		local manual = (flag == "" or flag == "once")
 		if not manual and not self:CanAnnounce() then
-			self:Say("The raid leader " .. tostring(self:LeaderName())
-				.. " runs PlootS and decides about auto-announce - /pls announce posts the board by hand")
+			self:Say(self.L("The raid leader %s runs PlootS and decides about auto-announce - /pls announce posts the board by hand",
+				tostring(self:LeaderName())))
 			return
 		end
 		if flag == "on" or flag == "off" then
 			self:SetAnnounce(flag == "on")
 			local extra = ""
 			if flag == "on" and not self:IsAnnouncer() then
-				extra = " (" .. tostring(self:CurrentAnnouncer() or "someone else") .. " announces first)"
+				extra = " " .. self.L("(%s announces first)", tostring(self:CurrentAnnouncer() or self.L("someone else")))
 			end
-			self:Say("Auto-announce " .. flag .. extra)
+			self:Say(self.L("Auto-announce %s", self.L(flag) .. extra))
 			return
 		end
 		if flag ~= "" and flag ~= "once" then
-			self:Say("Auto-announce is " .. (self:DB().announce and "on" or "off")
-				.. " - /pls announce on|off")
+			self:Say(self.L("Auto-announce is %s - /pls announce on|off",
+				self.L(self:DB().announce and "on" or "off")))
 			return
 		end
 		local live = {}
@@ -2472,25 +2770,25 @@ function PLS:Slash(text)
 			end
 			local skipped = #live - posted
 			if posted == 0 then
-				self:Say("Nothing new to announce - " .. skipped .. " item(s) already announced")
+				self:Say(self.L("Nothing new to announce - %d item(s) already announced", skipped))
 			elseif skipped > 0 then
-				self:Say("Announcing " .. posted .. " item(s), " .. skipped .. " already announced")
+				self:Say(self.L("Announcing %d item(s), %d already announced", posted, skipped))
 			else
-				self:Say("Announcing " .. posted .. " item(s)")
+				self:Say(self.L("Announcing %d item(s)", posted))
 			end
 		end
 	elseif cmd == "log" or cmd == "history" then
 		local which = (arg or ""):lower()
 		if which == "all" or which == "boss" then
 			self:DB().logMode = which
-			self:Say("Loot log keeps " .. (which == "all" and "every drop" or "boss kills only"))
+			self:Say(self.L("Loot log keeps %s", self.L(which == "all" and "every drop" or "boss kills only")))
 			if self.UI and self.UI.hframe then self.UI:RefreshHistory() end
 		elseif self.UI and self.UI.ToggleHistory then
 			self.UI:ToggleHistory()
 		end
 	elseif cmd == "reset" then
 		local n = self:HistoryReset() or 0
-		self:Say("Loot log cleared (" .. n .. " entries)")
+		self:Say(self.L("Loot log cleared (%d entries)", n))
 	elseif cmd == "status" then
 		if self.UI then
 			if self.UI.ShowStatus then self.UI:ShowStatus() else self.UI:Show() end
@@ -2498,6 +2796,9 @@ function PLS:Slash(text)
 	elseif cmd == "sync" then
 		self:RequestSync()
 		self:Say("Sync requested.")
+	elseif cmd == "config" or cmd == "options" or cmd == "settings" then
+		if self.OpenConfig then self:OpenConfig()
+		elseif self.UI then self.UI:Show() end
 	else
 		self:Help()
 	end
@@ -2516,13 +2817,14 @@ PLS.HELP = {
 	"/pls reset - empty history",
 	"/pls status",
 	"/pls sync",
+	"/pls config - settings",
 }
 
 function PLS:Help()
 	local out = DEFAULT_CHAT_FRAME
 	if not out then return end
 	out:AddMessage("|cffffd100PlootS " .. tostring(self.VERSION) .. "|r")
-	for _, line in ipairs(self.HELP) do out:AddMessage(line) end
+	for _, line in ipairs(self.HELP) do out:AddMessage(self.L(line)) end
 end
 
 PLS.HISTORY_MAX = 400
@@ -2810,9 +3112,9 @@ function PLS:HistoryCountText(showTrash)
 			end
 		end
 	end
-	local s = (n == 1 and "1 entry" or (n .. " entries")) .. " (" .. by.BIS .. " BIS, " .. by.Upgrade
-		.. " Upgrade, " .. by.OS .. " OS, " .. by.Pass .. " Pass"
-	if showTrash then s = s .. ", " .. trash .. " Trashloot" end
+	local s = self.L(n == 1 and "1 entry" or "%d entries", n)
+		.. self.L(" (%d BIS, %d Upgrade, %d OS, %d Pass", by.BIS, by.Upgrade, by.OS, by.Pass)
+	if showTrash then s = s .. self.L(", %d Trashloot", trash) end
 	return s .. ")"
 end
 
