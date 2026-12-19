@@ -179,8 +179,13 @@ function UI:ShowAdvicePicker(anchor, rec, advice)
 		b:SetPoint("TOPLEFT", PAD, -(PAD + 14 + (i - 1) * ROWH))
 		b:SetPoint("TOPRIGHT", -PAD, -(PAD + 14 + (i - 1) * ROWH))
 		b.who = c.name
-		b.label:SetText(PLS.L("%s (ilvl %d, +%d)", c.name,
-			math.floor((c.ilvl or 0) + 0.5), math.floor((c.gain or 0) + 0.5)))
+		if (c.gain or 0) == 0 then
+			b.label:SetText(PLS.L("%s (ilvl %d, same ilvl, higher quality)", c.name,
+				math.floor((c.ilvl or 0) + 0.5)))
+		else
+			b.label:SetText(PLS.L("%s (ilvl %d, +%d)", c.name,
+				math.floor((c.ilvl or 0) + 0.5), math.floor((c.gain or 0) + 0.5)))
+		end
 		b.label:SetTextColor(PLS.P.text[1], PLS.P.text[2], PLS.P.text[3])
 		b:Show()
 	end
@@ -210,16 +215,31 @@ function UI:PlaceAdvice(row, rec, advice, y)
 		local a = self_.adviceData
 		GameTooltip:SetOwner(self_, "ANCHOR_RIGHT")
 		if a.kind == "ask" then
-			GameTooltip:SetText(PLS.L("Ask %s for it (ilvl %d vs your %d)",
-				a.target, math.floor(a.item + 0.5), math.floor(a.my + 0.5)))
+			if a.item == a.my then
+				GameTooltip:SetText(PLS.L("Ask %s for it (same ilvl %d, higher quality)",
+					a.target, math.floor(a.item + 0.5)))
+			else
+				GameTooltip:SetText(PLS.L("Ask %s for it (ilvl %d vs your %d)",
+					a.target, math.floor(a.item + 0.5), math.floor(a.my + 0.5)))
+			end
 		else
-			GameTooltip:SetText(PLS.L("Offer to %s (ilvl %d, their %d)",
-				a.target, math.floor(a.item + 0.5), math.floor(a.theirs + 0.5)))
+			if a.item == (a.theirs or 0) then
+				GameTooltip:SetText(PLS.L("Offer to %s (same ilvl %d, higher quality)",
+					a.target, math.floor(a.item + 0.5)))
+			else
+				GameTooltip:SetText(PLS.L("Offer to %s (ilvl %d, their %d)",
+					a.target, math.floor(a.item + 0.5), math.floor(a.theirs + 0.5)))
+			end
 			if a.list and #a.list > 1 then
 				GameTooltip:AddLine(PLS.L("Candidates:"), PLS.P.gold[1], PLS.P.gold[2], PLS.P.gold[3])
 				for _, c in ipairs(a.list) do
-					GameTooltip:AddLine(PLS.L("%s - ilvl %d (+%d)", c.name,
-						math.floor((c.ilvl or 0) + 0.5), math.floor((c.gain or 0) + 0.5)), 1, 1, 1)
+					if (c.gain or 0) == 0 then
+						GameTooltip:AddLine(PLS.L("%s - ilvl %d (same ilvl, higher quality)", c.name,
+							math.floor((c.ilvl or 0) + 0.5)), 1, 1, 1)
+					else
+						GameTooltip:AddLine(PLS.L("%s - ilvl %d (+%d)", c.name,
+							math.floor((c.ilvl or 0) + 0.5), math.floor((c.gain or 0) + 0.5)), 1, 1, 1)
+					end
 				end
 				GameTooltip:AddLine(PLS.L("Left click: send to the best. Right click: pick another."), 1, 1, 1, true)
 			end

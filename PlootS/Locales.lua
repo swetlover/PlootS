@@ -133,12 +133,16 @@ local ZH = {
 	["Ask %s"] = "向 %s 索要",
 	["Offer to %s"] = "问 %s 要不要",
 	["Ask %s for it (ilvl %d vs your %d)"] = "向 %s 索要（装等 %d，你的 %d）",
+	["Ask %s for it (same ilvl %d, higher quality)"] = "向 %s 索要（装等相同 %d，品质更高）",
 	["Offer to %s (ilvl %d, their %d)"] = "问 %s 要不要（装等 %d，他/她 %d）",
+	["Offer to %s (same ilvl %d, higher quality)"] = "问 %s 要不要（装等相同 %d，品质更高）",
 	["Click to send a whisper"] = "点击发送密语",
 	["Candidates:"] = "候选人：",
 	["%s - ilvl %d (+%d)"] = "%s - 装等 %d（+%d）",
+	["%s - ilvl %d (same ilvl, higher quality)"] = "%s - 装等 %d（装等相同，品质更高）",
 	["Send to:"] = "发送给：",
 	["%s (ilvl %d, +%d)"] = "%s（装等 %d，+%d）",
+	["%s (ilvl %d, same ilvl, higher quality)"] = "%s（装等 %d，装等相同，品质更高）",
 	["Left click: send to the best. Right click: pick another."] = "左键：发给最优人选。右键：选择其他人。",
 	["Sent to %s"] = "已发送给 %s",
 	["Could not find a whisper target"] = "找不到可密语的对象",
@@ -147,8 +151,12 @@ local ZH = {
 	-- outgoing messages (used through PLS.ML)
 	["Hi %s, can I have %s? It is an upgrade for me (ilvl %d vs %d)."] =
 		"你好 %s，%s 能给我吗？它对我有提升（装等 %d，我身上的 %d）。",
+	["Hi %s, can I have %s? Same item level (%d), but %s quality is an upgrade for me."] =
+		"你好 %s，%s 能给我吗？装等虽然都是 %d，但%s品质对我有提升。",
 	["%s, this %s is an upgrade for you (ilvl %d vs your %d). Do you want it?"] =
 		"%s，这件 %s 对你来说有提升（装等 %d，你身上的 %d），需要吗？",
+	["%s, this %s is an upgrade for you (same item level %d, %s quality). Do you want it?"] =
+		"%s，这件 %s 对你来说有提升（装等都是 %d，%s品质更好），需要吗？",
 
 	-- settings window
 	["PlootS settings"] = "PlootS 设置",
