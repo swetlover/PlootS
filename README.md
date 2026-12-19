@@ -1,6 +1,4 @@
-# PlootS
-
-Fork notice: this repository is based on upstream **PlootS 2.0.1** by eysie101 (https://github.com/eysie101/PlootS) with the modifications listed below. All upstream 2.0.1 features are preserved.
+> **Fork notice:** This repository is a modified fork of [eysie101/PlootS](https://github.com/eysie101/PlootS), based on version 2.0.1. All changes below are additions to the original addon and are loaded from the same `PlootS` folder.
 
 ## Fork modifications
 
