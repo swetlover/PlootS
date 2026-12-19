@@ -52,6 +52,165 @@ local function EquipLocOf(link, itemID)
 	return nil
 end
 
+-------------------------------------------------------------------------------
+-- 职业可用性（能否装备）
+-------------------------------------------------------------------------------
+-- 护甲/盾牌/武器熟练度表参考 DragonUI bags_usability.lua（3.3.5a 提示框不会标红
+-- 缺少的护甲/武器熟练度，所以按职业表判断）。
+-- 护甲按“最高可穿类型”判断：不高于最高类型的护甲都可以穿，不再按类型限制。
+-- 例如板甲职业（战士 / 圣骑士 / 死亡骑士）同样可以穿布甲、皮甲、锁甲、板甲；
+-- 锁甲职业（猎人 / 萨满）可以穿布甲、皮甲、锁甲；法师 / 牧师 / 术士只能穿布甲。
+local ARMOR_RANK = { cloth = 1, leather = 2, mail = 3, plate = 4 }
+local CLASS_MAX_ARMOR = {
+	MAGE        = "cloth",
+	PRIEST      = "cloth",
+	WARLOCK     = "cloth",
+	ROGUE       = "leather",
+	DRUID       = "leather",
+	HUNTER      = "mail",
+	SHAMAN      = "mail",
+	WARRIOR     = "plate",
+	PALADIN     = "plate",
+	DEATHKNIGHT = "plate",
+}
+-- 训练师解锁等级（只限制对应类型，低阶类型不受影响）。
+local CLASS_ARMOR_UNLOCK = {
+	HUNTER  = { mail = 40 },
+	SHAMAN  = { mail = 40 },
+	WARRIOR = { mail = 40, plate = 40 },
+	PALADIN = { plate = 40 },
+}
+local CLASS_SHIELD = { WARRIOR = true, PALADIN = true, SHAMAN = true }
+
+-- WotLK 各职业可用的武器类型（对应 GetAuctionItemSubClasses(1) 的顺序）。
+local CLASS_WEAPONS = {
+	MAGE       = { dagger = true, staff = true, sword1h = true, wand = true },
+	PRIEST     = { dagger = true, mace1h = true, staff = true, wand = true },
+	WARLOCK    = { dagger = true, staff = true, sword1h = true, wand = true },
+	ROGUE      = { bow = true, crossbow = true, dagger = true, fist = true, gun = true,
+	               mace1h = true, sword1h = true, thrown = true },
+	DRUID      = { dagger = true, fist = true, mace1h = true, mace2h = true,
+	               staff = true, polearm = true },
+	HUNTER     = { bow = true, crossbow = true, gun = true, dagger = true, fist = true,
+	               axe1h = true, axe2h = true, sword1h = true, sword2h = true,
+	               polearm = true, staff = true, thrown = true },
+	SHAMAN     = { axe1h = true, axe2h = true, mace1h = true, mace2h = true,
+	               staff = true, dagger = true, fist = true },
+	WARRIOR    = { axe1h = true, axe2h = true, bow = true, gun = true, mace1h = true,
+	               mace2h = true, polearm = true, sword1h = true, sword2h = true,
+	               staff = true, fist = true, dagger = true, thrown = true, crossbow = true },
+	PALADIN    = { axe1h = true, axe2h = true, mace1h = true, mace2h = true,
+	               sword1h = true, sword2h = true, polearm = true },
+	DEATHKNIGHT = { axe1h = true, axe2h = true, mace1h = true, mace2h = true,
+	               sword1h = true, sword2h = true, polearm = true },
+}
+
+local ARMOR_SLOTS = {
+	INVTYPE_HEAD = true, INVTYPE_SHOULDER = true, INVTYPE_CHEST = true,
+	INVTYPE_ROBE = true, INVTYPE_WAIST = true, INVTYPE_LEGS = true,
+	INVTYPE_FEET = true, INVTYPE_WRIST = true, INVTYPE_HAND = true,
+}
+local WEAPON_SLOTS = {
+	INVTYPE_WEAPON = true, INVTYPE_WEAPONMAINHAND = true,
+	INVTYPE_WEAPONOFFHAND = true, INVTYPE_2HWEAPON = true,
+	INVTYPE_RANGED = true, INVTYPE_THROWN = true, INVTYPE_RANGEDRIGHT = true,
+}
+
+local auctionArmor, auctionWeapon, armorSubs, weaponSubs
+local function InitAuctionTypes()
+	if armorSubs or not GetAuctionItemClasses or not GetAuctionItemSubClasses then return end
+	auctionWeapon, auctionArmor = GetAuctionItemClasses()
+	local cloth, leather, mail, plate, shields = select(2, GetAuctionItemSubClasses(2))
+	armorSubs = { cloth = cloth, leather = leather, mail = mail, plate = plate, shields = shields }
+	local axe1h, axe2h, bow, gun, mace1h, mace2h, polearm, sword1h, sword2h,
+		staff, fist, misc, dagger, thrown, crossbow, wand, fishing = GetAuctionItemSubClasses(1)
+	weaponSubs = {
+		axe1h = axe1h, axe2h = axe2h, bow = bow, gun = gun, mace1h = mace1h,
+		mace2h = mace2h, polearm = polearm, sword1h = sword1h, sword2h = sword2h,
+		staff = staff, fist = fist, misc = misc, dagger = dagger, thrown = thrown,
+		crossbow = crossbow, wand = wand, fishing = fishing,
+	}
+end
+
+local function ArmorKey(subType)
+	local s = armorSubs
+	if not s then return nil end
+	if subType == s.cloth then return "cloth" end
+	if subType == s.leather then return "leather" end
+	if subType == s.mail then return "mail" end
+	if subType == s.plate then return "plate" end
+	return nil
+end
+
+local function WeaponKey(subType)
+	local s = weaponSubs
+	if not s then return nil end
+	for key, sub in pairs(s) do
+		if subType == sub then return key end
+	end
+	return nil
+end
+
+local function UnitForName(name)
+	if not name or name == "" then return nil end
+	if PLS.PlayerName and name == PLS:PlayerName() then return "player" end
+	if Gear.UnitForName then
+		local unit = Gear:UnitForName(name)
+		if unit and (not UnitExists or UnitExists(unit)) then return unit end
+	end
+	if Gear.unit and Gear.unit[name] and (not UnitExists or UnitExists(Gear.unit[name])) then
+		return Gear.unit[name]
+	end
+	return nil
+end
+
+-- 该单位的职业能否装备这件物品。返回 true=可用 / false=不可用 / true=信息不足时不拦截。
+local function CanUseByUnit(link, itemID, unit)
+	if not unit then return true end
+	local _, classFile = UnitClass(unit)
+	if not classFile then return true end
+
+	local name, _, _, _, reqLevel, itemType, subType, _, equipLoc
+	if link and link ~= "" then
+		name, _, _, _, reqLevel, itemType, subType, _, equipLoc = GetItemInfo(link)
+	end
+	if not name and itemID then
+		name, _, _, _, reqLevel, itemType, subType, _, equipLoc = GetItemInfo(itemID)
+	end
+	if not name or not equipLoc then return true end
+
+	local level = UnitLevel and UnitLevel(unit)
+	if level and level <= 0 then level = nil end   -- 0 / -1 表示读不到等级，不当作 0 级去拦截
+	if reqLevel and reqLevel > 0 and level and reqLevel > level then return false end
+
+	InitAuctionTypes()
+	if not armorSubs then return true end
+
+	if equipLoc == "INVTYPE_SHIELD" then
+		return CLASS_SHIELD[classFile] == true
+	end
+	if ARMOR_SLOTS[equipLoc] then
+		if itemType ~= auctionArmor then return true end
+		local key = ArmorKey(subType)
+		if not key then return true end
+		local maxKey = CLASS_MAX_ARMOR[classFile]
+		if not maxKey then return false end
+		if (ARMOR_RANK[key] or 99) > (ARMOR_RANK[maxKey] or 0) then return false end
+		local unlock = CLASS_ARMOR_UNLOCK[classFile]
+		local needLevel = unlock and unlock[key]
+		if needLevel and level and level < needLevel then return false end
+		return true
+	end
+	if WEAPON_SLOTS[equipLoc] then
+		if itemType ~= auctionWeapon then return true end
+		local key = WeaponKey(subType)
+		if not key or key == "misc" or key == "fishing" then return true end
+		return (CLASS_WEAPONS[classFile] and CLASS_WEAPONS[classFile][key]) == true
+	end
+	return true
+end
+PLS.CanUseByUnit = CanUseByUnit
+
 -- Lowest item in any of the competing slots, as (item level, quality).
 -- Rings, trinkets and weapons have two competing slots: both are checked and the
 -- lower one is used, so an empty slot makes any item for that slot an upgrade.
@@ -126,7 +285,7 @@ function PLS:BestCandidates(rec, slots, itemIlvl, itemQ, delta)
 	local list = {}
 	for _, unit in ipairs(Gear:GroupUnits()) do
 		local name = UnitName(unit)
-		if name and name ~= me then
+		if name and name ~= me and CanUseByUnit(rec.link, rec.itemID, unit) ~= false then
 			local worst, worstQ = WorstSlot(Gear:For(name), slots)
 			if worst and Beats(itemIlvl, itemQ, worst, worstQ, delta or 0) then
 				list[#list + 1] = { name = name, ilvl = worst, q = worstQ,
@@ -157,24 +316,30 @@ function PLS:Advice(rec)
 	local me = self:PlayerName()
 
 	if me ~= rec.owner then
-		-- can I ask the looter for it?
+		-- can I ask the looter for it? Only if my class can actually equip it.
 		if not self:AssistEnabled("ask") then return nil end
 		if not rec.owner or rec.owner == "" then return nil end
 		if rec.ownerList and #rec.ownerList > 1 then return nil end
+		if CanUseByUnit(link, rec.itemID, "player") == false then return nil end
 		local mine = Gear:For(me)
 		if not mine then return nil end
 		local myWorst, myQ = WorstSlot(mine, slots)
 		if myWorst == nil then return nil end
 		if not Beats(itemIlvl, itemQ, myWorst, myQ, delta) then return nil end
-		local theirs = Gear:For(rec.owner)
-		if not theirs then
-			if self:AssistEnabled("inspect") and Gear.Ensure then Gear:Ensure(rec.owner) end
-			return nil
+		local theirWorst, theirQ
+		-- 拾取者自己都不能装备（如战士摸到智力布甲）时，他肯定不需要，不必再比他的装备
+		local targetUnit = UnitForName(rec.owner)
+		if CanUseByUnit(link, rec.itemID, targetUnit) ~= false then
+			local theirs = Gear:For(rec.owner)
+			if not theirs then
+				if self:AssistEnabled("inspect") and Gear.Ensure then Gear:Ensure(rec.owner) end
+				return nil
+			end
+			theirWorst, theirQ = WorstSlot(theirs, slots)
+			if theirWorst == nil then return nil end
+			-- 对拾取者自己也有提升（含同装等更高品质）时就不去向他要
+			if Beats(itemIlvl, itemQ, theirWorst, theirQ, 0) then return nil end
 		end
-		local theirWorst, theirQ = WorstSlot(theirs, slots)
-		if theirWorst == nil then return nil end
-		-- 对拾取者自己也有提升（含同装等更高品质）时就不去向他要
-		if Beats(itemIlvl, itemQ, theirWorst, theirQ, 0) then return nil end
 		return { kind = "ask", target = rec.owner, item = itemIlvl, itemQ = itemQ,
 			my = myWorst, myQ = myQ, theirs = theirWorst, theirsQ = theirQ }
 	end
@@ -182,12 +347,16 @@ function PLS:Advice(rec)
 	-- offer my own loot to whoever needs it most
 	if not self:AssistEnabled("offer") then return nil end
 	if rec.ownerList and #rec.ownerList > 1 then return nil end
-	local mine = Gear:For(me)
-	if not mine then return nil end
-	local myWorst, myQ = WorstSlot(mine, slots)
-	if myWorst == nil then return nil end
-	-- 对我来说也是提升（含同装等更高品质）就自己留着
-	if Beats(itemIlvl, itemQ, myWorst, myQ, 0) then return nil end
+	local myWorst, myQ
+	-- 我自己都不能装备的（如猎人摸到板甲）肯定不是我的提升，直接进入送出流程
+	if CanUseByUnit(link, rec.itemID, "player") ~= false then
+		local mine = Gear:For(me)
+		if not mine then return nil end
+		myWorst, myQ = WorstSlot(mine, slots)
+		if myWorst == nil then return nil end
+		-- 对我来说也是提升（含同装等更高品质）就自己留着
+		if Beats(itemIlvl, itemQ, myWorst, myQ, 0) then return nil end
+	end
 	local list = {}
 	for _, c in ipairs(self:BestCandidates(rec, slots, itemIlvl, itemQ, delta)) do
 		if #list < 3 then list[#list + 1] = c end
