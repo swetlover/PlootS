@@ -34,6 +34,7 @@
 - MRT-style horizontal layout: one row per player showing name, average item level and all 17 equipment slots with per-slot item level; empty slots are shown as dark cells; hovering an icon shows the item tooltip.
 - Capped to 10 visible rows; mouse wheel and a custom scrollbar scroll the list; a footer shows the member count.
 - Opening the panel triggers a throttled (30 s) gear scan; rows update automatically as inspect data arrives.
+- Transmog-safe scanning: the addon waits for the server's inspect reply (`INSPECT_TALENT_READY`, or `INSPECT_READY` when available) before reading links, so the visible transmogged gear returned on transmog servers is ignored; delayed item-info retries reuse the real links captured at reply time.
 - Draggable window; closes with ESC or the X button.
 
 ### Send item levels button (new)
@@ -45,9 +46,10 @@
 
 ### Loot assistant (new)
 
-- Item level comparison only: when a loot card drops, the addon answers two questions:
+- Item level comparison, with item quality as the tie-breaker (same item level: epic beats rare beats uncommon, etc.); rings, trinkets and weapons check both competing slots and use the lower one: when a loot card drops, the addon answers two questions:
   - **Ask** - the item is no use to the player who looted it, but it beats what I wear: offers a one-click whisper to ask the looter for it.
   - **Offer** - the item is no use to me, but it helps someone else in the group: offers a one-click whisper to the best candidate (or a picker to choose another candidate).
+- When the upgrade is based on equal item level and higher quality, the button tooltip, candidate picker and whisper text say so explicitly (e.g. "same item level 245, Epic quality"), so it is clear why the item counts as an upgrade.
 - Ask messages are always sent as whispers (the channel setting only applies to offers), and only one channel is used per message to avoid duplicate broadcasts.
 - Assistant buttons are independent from the roll vote buttons and remain visible for other players' loot.
 
@@ -70,7 +72,7 @@
 - Legacy `askChannel = "whispergroup"` configs fall back to whisper to avoid duplicate messages.
 - `/pls help` updated with the `config` command.
 
-***
+---
 
 # PlootS
 
