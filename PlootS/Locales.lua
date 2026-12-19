@@ -263,6 +263,18 @@ local ZH = {
 	["You are not in a group."] = "你不在队伍或团队中。",
 	["No gear data scanned yet."] = "还没有扫描到装备数据。",
 	["Group member item levels"] = "队伍成员装等信息",
+	-- 2.0.1 additions (Loot Council, log window, Show Loot)
+	["Show Loot"] = "仅显示掉落",
+	["Log"] = "日志",
+	["Loot Council"] = "战利品议会",
+	["Name"] = "名字",
+	["Delete this day"] = "删除这一天的记录",
+	["Add /pls share [ITEM] to log"] = "把 /pls share [物品] 记入日志",
+	["Don't add /pls share [ITEM] to log"] = "不把 /pls share [物品] 记入日志",
+	[" (%d BIS, %d Upgrade, %d OS, %d Pass, %d Leggy"] = " (%d 需求，%d 升级，%d 副天赋，%d 放弃，%d 传说",
+	["Not in a group"] = "你不在队伍或团队中",
+	["/pls log - loot log"] = "/pls log - 掉落日志",
+	["/pls reset - empty log"] = "/pls reset - 清空日志",
 }
 
 local function Format(s, ...)

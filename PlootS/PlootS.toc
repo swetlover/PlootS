@@ -4,7 +4,7 @@
 ## Notes: Personal Loot sharing - BIS / Upgrade / OS / Pass with RNG rolls
 ## Notes-zhCN: 个人拾取分享 - 需求 / 升级 / 副天赋 / 放弃，带 ROLL 点
 ## Author: eysie101
-## Version: 1.4.0
+## Version: 2.0.1
 ## SavedVariables: PlootSDB
 ## DefaultState: enabled
 
