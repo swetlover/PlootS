@@ -17,7 +17,7 @@ local READ_DELAY = 1.0    -- 事件/数据到达后再等一会儿，避免读�
 local REPLY_WAIT = 8.0    -- 等待某个单位返回数据的上限
 local RAW_TTL    = 30     -- 链接已拿到、物品信息未缓存时的重试时长
 local QUERY_GAP  = 3.0    -- 同一批链接触发物品查询的最小间隔
-local POLL_SLOTS = { 5, 1, 16, 10, 7, 8, 3, 9, 6, 2 }  -- 任意一件能读到，说明 inspect 数据到了
+local SILENT_WAIT = 2.0   -- 从未收到过任何 inspect 回复事件的服务器，等待这么久后按数据已到处理（参考 DragonUI）
 
 local SKIP_SLOT = { [4] = true, [19] = true }   -- 衬衫、战袍
 
@@ -26,11 +26,14 @@ Gear.pending = {}      -- [guid] = { unit, name, at, readyAt }
 Gear.queue   = {}
 Gear.tried   = {}      -- [playerName] = 上次排队的时间
 Gear.blocked = {}      -- [playerName] = 上次因为距离/可观察性被跳过的时刻
-Gear.raw     = {}      -- [unit] = { name, at, qat }：数据到了但物品信息还没缓存
+Gear.raw     = {}      -- [unit] = { name, at, qat, links }：真实链接已拿到但物品信息还没缓存
 Gear.nextAt  = 0
 Gear.lastScan = 0
 Gear.unmuteAt = nil    -- 何时恢复被静音的观察音效
 Gear.unit    = {}      -- [playerName] = 最近一次使用的单位令牌
+Gear.inspectGUID = nil      -- 当前客户端观察目标（最近一次 NotifyInspect 的 GUID）
+Gear.inspectAnswered = false -- 服务器是否已经回复了当前目标的 inspect 数据
+Gear.everAnswered = false    -- 是否收到过任何一次 inspect 回复
 
 -------------------------------------------------------------------------------
 -- 取值与解析
@@ -50,11 +53,26 @@ local function LinkIlvl(link)
 end
 PLS.ItemIlvl = LinkIlvl
 
-local function HasInspectData(unit)
-	for _, slot in ipairs(POLL_SLOTS) do
-		if GetInventoryItemLink(unit, slot) then return true end
+-- 从链接里取品质（0 粗糙 / 1 普通 / 2 优秀 / 3 精良 / 4 史诗 / 5 传说）
+local function LinkQuality(link)
+	if not link or link == "" then return nil end
+	local _, _, quality = GetItemInfo(link)
+	if quality then return quality end
+	local id = tonumber(link:match("item:(%d+)"))
+	if id then
+		local _, _, q2 = GetItemInfo(id)
+		if q2 then return q2 end
 	end
-	return false
+	return nil
+end
+PLS.ItemQuality = LinkQuality
+
+-- 只有服务器确实回复了该单位的 inspect 数据后，GetInventoryItemLink 才返回真实装备；
+-- 在带幻化的服务器上，回复之前它返回的是角色的可见外观（幻化后的物品），不能拿来算装等。
+function Gear:IsInspectDataFor(unit)
+	if not unit or not Gear.inspectAnswered then return false end
+	local guid = UnitGUID and UnitGUID(unit)
+	return guid ~= nil and guid == Gear.inspectGUID
 end
 
 local function CollectLinks(unit)
@@ -125,11 +143,12 @@ end
 
 -- 用一组槽位链接生成缓存；装等一个都取不到时返回 nil 和未解析的链接
 function Gear:BuildRec(name, unit, links, at)
-	local slots, left, sum, count = {}, {}, 0, 0
+	local slots, quals, left, sum, count = {}, {}, {}, 0, 0
 	for slot, link in pairs(links) do
 		local ilvl = LinkIlvl(link)
 		if ilvl and ilvl > 0 then
 			slots[slot] = ilvl
+			quals[slot] = LinkQuality(link) or 0
 			sum = sum + ilvl
 			count = count + 1
 		else
@@ -140,7 +159,7 @@ function Gear:BuildRec(name, unit, links, at)
 	local missing = 0
 	for _ in pairs(left) do missing = missing + 1 end
 	local rec = {
-		at = at or GetTime(), slots = slots, count = count, sum = sum,
+		at = at or GetTime(), slots = slots, quals = quals, count = count, sum = sum,
 		avg = sum / count, name = name, missing = missing,
 		links = links, raw = (missing > 0) and left or nil,
 	}
@@ -157,9 +176,11 @@ function Gear:ReadUnit(unit)
 	local links = CollectLinks(unit)
 	local rec, left = Gear:BuildRec(name, unit, links)
 	if rec then return rec end
-	-- inspect 数据已到，但物品信息还没进缓存：记下来，随后重试
+	-- inspect 数据已到，但物品信息还没进缓存：记下真实链接，随后重试解析
+	-- （不再从角色身上重新读取，避免观察目标变化后又读到幻化后的可见装备）
 	if next(left) then
 		Gear.raw[unit] = Gear.raw[unit] or { name = name, at = GetTime() }
+		Gear.raw[unit].links = links
 		for _, link in pairs(left) do ForceItemInfo(link) end
 		Gear.raw[unit].qat = GetTime()
 	end
@@ -263,18 +284,40 @@ end
 -- 事件与轮询
 -------------------------------------------------------------------------------
 
--- INSPECT_READY 的参数在不同核心上可能是 GUID、单位令牌或空，全部兼容。
--- 只做标记，真正的读取放到 Step 里延迟执行（数据刚到时还不完整）。
-function Gear:OnInspectReady(guid)
-	local now = GetTime()
-	local p = guid and Gear.pending[guid]
-	if p then
-		p.readyAt = now
-	else
-		for _, q in pairs(Gear.pending) do
-			if HasInspectData(q.unit) and not q.readyAt then q.readyAt = now end
+-- 记录当前观察目标；切换目标时旧的回复会被客户端丢弃，清掉不属于新目标的挂起请求。
+local function OnNotifyInspect(unit)
+	if not unit then return end
+	local guid = UnitGUID and UnitGUID(unit)
+	if not guid then return end
+	if guid ~= Gear.inspectGUID then
+		Gear.inspectGUID = guid
+		Gear.inspectAnswered = false
+		for g in pairs(Gear.pending) do
+			if g ~= guid then Gear.pending[g] = nil end
 		end
 	end
+end
+if hooksecurefunc then
+	hooksecurefunc("NotifyInspect", OnNotifyInspect)
+	hooksecurefunc("ClearInspectPlayer", function()
+		Gear.inspectGUID = nil
+		Gear.inspectAnswered = false
+		for g in pairs(Gear.pending) do Gear.pending[g] = nil end
+	end)
+end
+
+-- 服务器回复了观察数据：3.3.5a 是 INSPECT_TALENT_READY（无参数），
+-- 部分核心会发带 GUID 的 INSPECT_READY，全部兼容。只做标记，真正读取放到 Step 里延迟执行。
+function Gear:OnInspectReply(guid)
+	if guid then
+		if Gear.inspectGUID == nil then Gear.inspectGUID = guid end
+		if Gear.inspectGUID ~= guid then return end
+	end
+	Gear.everAnswered = true
+	Gear.inspectAnswered = true
+	local now = GetTime()
+	local p = Gear.inspectGUID and Gear.pending[Gear.inspectGUID]
+	if p and not p.readyAt then p.readyAt = now end
 end
 
 function Gear:Step()
@@ -283,26 +326,35 @@ function Gear:Step()
 
 	if Gear.unmuteAt and now >= Gear.unmuteAt then UnmuteInspectSound() end
 
-	-- 1) 等待中的单位：数据一到、且过了稳定期就读取（不依赖 INSPECT_READY）
+	-- 1) 等待中的单位：服务器回复后、再过了稳定期才读取
 	for guid, p in pairs(Gear.pending) do
 		if not UnitExists(p.unit) or UnitName(p.unit) ~= p.name then
 			Gear.pending[guid] = nil
-		elseif HasInspectData(p.unit) and (now - (p.readyAt or p.at)) >= READ_DELAY then
-			Gear.pending[guid] = nil
-			if Gear:ReadUnit(p.unit) then changed = true end
+		elseif p.readyAt then
+			if (now - p.readyAt) >= READ_DELAY then
+				Gear.pending[guid] = nil
+				if Gear:IsInspectDataFor(p.unit) then
+					if Gear:ReadUnit(p.unit) then changed = true end
+				end
+			end
+		elseif not Gear.everAnswered and (now - p.at) >= SILENT_WAIT then
+			-- 从未收到过任何 inspect 回复事件的服务器：超时后按数据已到处理（参考 DragonUI）
+			Gear.inspectGUID = guid
+			Gear.inspectAnswered = true
+			p.readyAt = now
 		elseif (now - p.at) > REPLY_WAIT then
 			Gear.pending[guid] = nil
 		end
 	end
 
-	-- 2) 物品信息迟到：重新解析并催一下缓存
+	-- 2) 物品信息迟到：用保存的真实链接重新解析并催一下缓存
 	for unit, r in pairs(Gear.raw) do
-		if not UnitExists(unit) or UnitName(unit) ~= r.name or (now - r.at) > RAW_TTL then
+		if (now - r.at) > RAW_TTL then
 			Gear.raw[unit] = nil
 		else
-			local links = CollectLinks(unit)
-			if not next(links) then
-				Gear.raw[unit] = nil   -- inspect 数据已过期，等下一轮扫描
+			local links = r.links
+			if not links or not next(links) then
+				Gear.raw[unit] = nil
 			else
 				if (now - (r.qat or 0)) > QUERY_GAP then
 					r.qat = now
@@ -317,8 +369,9 @@ function Gear:Step()
 
 	if changed then NotifyChanged() end
 
-	-- 3) 发出下一个 NotifyInspect
+	-- 3) 发出下一个 NotifyInspect（一次只观察一个目标，避免回复被后续请求顶掉）
 	if now < Gear.nextAt then return end
+	if next(Gear.pending) ~= nil then return end
 	local unit = table.remove(Gear.queue, 1)
 	while unit and (not UnitExists(unit) or UnitName(unit) == UnitName("player")) do
 		unit = table.remove(Gear.queue, 1)
@@ -337,18 +390,32 @@ function Gear:Step()
 	Gear.nextAt = now + NOTIFY_GAP
 	MuteInspectSound()
 	local ok = pcall(NotifyInspect, name)   -- 和 MRT 一样优先传名字
-	if not ok then pcall(NotifyInspect, unit) end
+	if not ok then ok = pcall(NotifyInspect, unit) end
+	if not ok then
+		Gear.pending[guid] = nil
+		return
+	end
+	if Gear.inspectGUID ~= guid then
+		-- 兜底：hook 里若用玩家名取不到 GUID，仍按本次请求记录观察目标
+		Gear.inspectGUID = guid
+		Gear.inspectAnswered = false
+	end
 end
 
 local driver = CreateFrame("Frame")
-driver:RegisterEvent("INSPECT_READY")
+driver:RegisterEvent("INSPECT_TALENT_READY")
+if pcall(driver.RegisterEvent, driver, "INSPECT_READY") then end
 driver:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
 driver:RegisterEvent("GROUP_ROSTER_UPDATE")
 driver:RegisterEvent("PARTY_MEMBERS_CHANGED")
 driver:RegisterEvent("RAID_ROSTER_UPDATE")
 driver:SetScript("OnEvent", function(_, event, arg1)
-	if event == "INSPECT_READY" then
-		Gear:OnInspectReady(arg1)
+	if event == "INSPECT_TALENT_READY" then
+		Gear:OnInspectReply(nil)
+	elseif event == "INSPECT_READY" then
+		local guid = arg1
+		if guid and UnitGUID then guid = UnitGUID(guid) or guid end
+		Gear:OnInspectReply(guid)
 	elseif event == "PLAYER_EQUIPMENT_CHANGED" then
 		Gear.data[UnitName("player") or ""] = nil
 		Gear:ReadUnit("player")
