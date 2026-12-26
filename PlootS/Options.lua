@@ -707,8 +707,9 @@ function CreateConfig()
 	MakeHeader(-44, "Loot")
 
 	MakeSlider(14, -70, W - 28, "Minimum quality", 0, 5, 1,
-		function() return PLS:MinQuality() end,
-		function(v) PLS:SetMinQuality(v) end,
+		-- Show and store the local preference; in a group the raid leader's value still wins.
+		function() return tonumber(DB().minQuality) or 4 end,
+		function(v) PLS:SetMinQuality(v, true) end,
 		function(v) return PLS.L(PLS.QUALITY_NAMES[(v or 0) + 1] or tostring(v)) end)
 
 	MakeToggle(14, -122, 180, "Auto-announce",

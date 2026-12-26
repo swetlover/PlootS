@@ -1748,21 +1748,28 @@ function PLS:BroadcastQuality()
 	if self:InGroup() then self:Enqueue("L" .. self.SEP .. tostring(self:DB().minQuality or 3)) end
 end
 
-function PLS:SetMinQuality(q)
+-- quiet = true: only store the value, do not open the board with a message. Used by the
+-- settings slider, where talking on every drag step would spam and pop the main window.
+function PLS:SetMinQuality(q, quiet)
 	q = tonumber(q)
 	if not q then return false end
 	q = math.floor(q)
 	if q < 0 or q > 5 then return false end
+	-- Always store the local preference. When the raid leader runs PlootS, MinQuality still
+	-- returns the leader's value for group loot filtering, but the setting itself persists.
+	local db = self:DB()
+	local changed = db.minQuality ~= q
+	db.minQuality = q
+	if changed and self:IsLeader() then self:BroadcastQuality() end
+	if self.UI and self.UI.RefreshQuality then self.UI:RefreshQuality() end
+	self:Dirty()
+	if quiet then return true end
 	if self:LeaderDecides() then
 		self:Say(self.L("The raid leader %s sets the minimum quality: %s",
 			tostring(self:LeaderName()), self.L(self.QUALITY_NAMES[self:MinQuality() + 1] or "?")))
-		return true
+	else
+		self:Say(self.L("Minimum quality: %s", self.L(self.QUALITY_NAMES[q + 1] or tostring(q))))
 	end
-	self:DB().minQuality = q
-	if self:IsLeader() then self:BroadcastQuality() end
-	self:Say(self.L("Minimum quality: %s", self.L(self.QUALITY_NAMES[q + 1] or tostring(q))))
-	if self.UI and self.UI.RefreshQuality then self.UI:RefreshQuality() end
-	self:Dirty()
 	return true
 end
 
